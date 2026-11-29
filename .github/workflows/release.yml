@@ -1,0 +1,94 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without leading v (e.g. 0.2.3)"
+        required: true
+        default: "0.2.3"
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build DEB (Debian 13)
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+          docker run --rm -v "$PWD:/src" -w /src debian:13 bash -euxo pipefail -c '
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              bash gcc make pkg-config libwayland-dev libwayland-bin \
+              libxkbcommon-dev libcairo2-dev libpango1.0-dev libglib2.0-dev \
+              librime-dev libibus-1.0-dev libx11-dev libxext-dev libxrender-dev \
+              dpkg-dev file
+            bash packaging/deb/build.sh "'"$VERSION"'"
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-package
+          path: dist/*.deb
+
+  build-rpm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build RPM (Fedora 44)
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+          mkdir -p dist rpm-sources
+          git archive --format=tar.gz --prefix="link-input-${VERSION}/" -o "rpm-sources/link-input-${VERSION}.tar.gz" HEAD
+          docker run --rm -v "$PWD:/src" -w /src fedora:44 bash -euxo pipefail -c '
+            dnf install -y rpm-build gcc make pkgconf-pkg-config \
+              wayland-devel libxkbcommon-devel cairo-devel pango-devel \
+              glib2-devel librime-devel ibus-devel libX11-devel libXext-devel libXrender-devel
+            mkdir -p /root/rpmbuild/SOURCES /root/rpmbuild/SPECS
+            cp /src/rpm-sources/link-input-'"$VERSION"'.tar.gz /root/rpmbuild/SOURCES/
+            sed "s/^Version:.*/Version:        '"$VERSION"'/" /src/packaging/rpm/link-input.spec > /root/rpmbuild/SPECS/link-input.spec
+            rpmbuild -bb /root/rpmbuild/SPECS/link-input.spec
+            cp /root/rpmbuild/RPMS/x86_64/link-input-*.rpm /src/dist/
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-package
+          path: dist/*.rpm
+
+  release:
+    needs: [build-deb, build-rpm]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*-package"
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS and publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          sha256sum link-input* > SHA256SUMS
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "Link 输入法 ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            link-input* SHA256SUMS
