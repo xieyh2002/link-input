@@ -89,6 +89,7 @@ jobs:
           cd dist
           sha256sum link-input* > SHA256SUMS
           gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "Link 输入法 ${GITHUB_REF_NAME}" \
             --generate-notes \
             link-input* SHA256SUMS
