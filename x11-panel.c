@@ -156,7 +156,7 @@ void x11_panel_show(int x, int y, int caret_height, const char *const *items, in
         return;
     }
     int logical_w, logical_h;
-    panel_size(items, count, selected == PANEL_STATUS, &logical_w, &logical_h);
+    panel_size(items, count, selected == PANEL_STATUS, panel_scale, &logical_w, &logical_h);
     int w = ceil(logical_w * panel_scale), h = ceil(logical_h * panel_scale);
     cairo_surface_t *image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
     unsigned char *pixels = cairo_image_surface_get_data(image);

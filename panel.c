@@ -69,10 +69,12 @@ static void rounded(cairo_t *cr, double x, double y, double w, double h, double 
     cairo_close_path(cr);
 }
 
-void panel_size(const char *const *candidates, int count, bool status, int *width, int *height)
+void panel_size(const char *const *candidates, int count, bool status,
+                double scale, int *width, int *height)
 {
     cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t *cr = cairo_create(surface);
+    cairo_scale(cr, scale, scale);
     PangoLayout *layout = new_layout(cr);
     int inset = link_settings.standard_spacing ? 4 : 2;
     int item_pad = link_settings.standard_spacing ? 8 : 6;
@@ -164,7 +166,7 @@ int main(int argc, char **argv)
     const char *candidates[] = {"开心", "😄", "😃", "开新", "开", "𫔭", "凯"};
     const int scale = 2, count = G_N_ELEMENTS(candidates);
     int width, height;
-    panel_size(candidates, count, false, &width, &height);
+    panel_size(candidates, count, false, scale, &width, &height);
     cairo_surface_t *surface = cairo_image_surface_create(
         CAIRO_FORMAT_ARGB32, width * scale, height * scale);
     panel_draw(cairo_image_surface_get_data(surface), width, height,

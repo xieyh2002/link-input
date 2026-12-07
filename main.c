@@ -197,7 +197,7 @@ static void draw_panel(struct app *a) {
     if (!has_free_slot) return;
     const char *const *items = (const char *const *)p->items;
     int width, height;
-    panel_size(items, p->count, p->selected == PANEL_STATUS, &width, &height);
+    panel_size(items, p->count, p->selected == PANEL_STATUS, p->scale, &width, &height);
     int w = width * p->scale, h = height * p->scale;
     struct panel_buffer *slot = NULL;
     for (unsigned i = 0; i < G_N_ELEMENTS(a->panel_buffers); i++) {
