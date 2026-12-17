@@ -315,6 +315,7 @@ void x11_panel_hide(void)
     if (!display || !mapped) return;
     XUnmapWindow(display, window);
     mapped = FALSE;
+    panel_content_clear(&content);
     XFlush(display);
 }
 
