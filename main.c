@@ -3,6 +3,7 @@
 #include <glib.h>
 #include <poll.h>
 #include <limits.h>
+#include <linux/input-event-codes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,6 +28,13 @@
 #define PURPOSE_PIN 9
 
 struct app;
+struct panel_output {
+    struct panel_output *next;
+    struct app *app;
+    struct wl_output *proxy;
+    uint32_t name;
+    int width, height, transform, scale;
+};
 struct panel_buffer {
     struct app *app;
     struct wl_shm_pool *pool;
@@ -42,10 +50,16 @@ struct app {
     struct wl_compositor *compositor;
     struct wl_shm *shm;
     struct wl_seat *seat;
+    struct wl_pointer *pointer;
+    double pointer_x, pointer_y;
+    bool pointer_inside;
+    struct panel_output *outputs;
+    struct wl_output *panel_output;
     struct wl_surface *surface;
     struct wl_callback *panel_frame;
     struct panel_buffer panel_buffers[3];
     PanelContent panel;
+    PanelLayout panel_layout;
     bool panel_pending;
     struct zwp_input_method_manager_v2 *manager;
     struct zwp_virtual_keyboard_manager_v1 *vk_manager;
@@ -176,7 +190,7 @@ static void hide(struct app *a) {
     clear_status(a);
     g_clear_handle_id(&a->panel_wait, g_source_remove);
     panel_content_clear(&a->panel);
-    a->panel_pending = false;
+    a->panel_pending = a->pointer_inside = false;
     if (a->panel_frame) {
         wl_callback_destroy(a->panel_frame);
         a->panel_frame = NULL;
@@ -187,6 +201,19 @@ static void hide(struct app *a) {
     a->visible = false;
 }
 
+static int panel_max_width(const struct app *a) {
+    int fallback = INT_MAX;
+    for (const struct panel_output *output = a->outputs; output; output = output->next) {
+        /* Quarter turns swap the mode dimensions. */
+        int pixels = (output->transform & 1) ? output->height : output->width;
+        if (pixels <= 0) continue;
+        int width = MAX(1, pixels / output->scale);
+        if (output->proxy == a->panel_output) return width;
+        fallback = MIN(fallback, width);
+    }
+    return fallback;
+}
+
 static void draw_panel(struct app *a) {
     /* Keep only the latest content while waiting for the compositor. */
     if (!a->panel_pending || a->panel_frame || a->panel_wait || !a->active) return;
@@ -195,10 +222,9 @@ static void draw_panel(struct app *a) {
     for (unsigned i = 0; i < G_N_ELEMENTS(a->panel_buffers); i++)
         has_free_slot |= !a->panel_buffers[i].busy;
     if (!has_free_slot) return;
-    const char *const *items = (const char *const *)p->items;
-    int width, height;
-    panel_size(items, p->count, p->selected == PANEL_STATUS, p->scale, &width, &height);
-    int w = width * p->scale, h = height * p->scale;
+    PanelLayout layout;
+    panel_layout(&layout, p, p->scale, panel_max_width(a));
+    int w = layout.width * p->scale, h = layout.height * p->scale;
     struct panel_buffer *slot = NULL;
     for (unsigned i = 0; i < G_N_ELEMENTS(a->panel_buffers); i++) {
         struct panel_buffer *candidate = &a->panel_buffers[i];
@@ -208,7 +234,17 @@ static void draw_panel(struct app *a) {
         if (slot->width == w && slot->height == h) break;
     }
     if (!slot || !prepare_buffer(a, slot, w, h)) return;
-    panel_draw(slot->pixels, width, height, w * 4, p->scale, items, p->count, p->selected, p->dark);
+    panel_draw(slot->pixels, &layout, w * 4, p->scale, p);
+    int x, y, width, height;
+    if (panel_input_bounds(&layout, &x, &y, &width, &height)) {
+        struct wl_region *region = wl_compositor_create_region(a->compositor);
+        wl_region_add(region, x, y, width, height);
+        wl_surface_set_input_region(a->surface, region);
+        wl_region_destroy(region);
+    } else if (a->panel_layout.floating) {
+        wl_surface_set_input_region(a->surface, NULL);
+    }
+    a->panel_layout = layout;
     a->panel_frame = wl_surface_frame(a->surface);
     if (a->panel_frame) wl_callback_add_listener(a->panel_frame, &frame_listener, a);
     wl_surface_set_buffer_scale(a->surface, p->scale);
@@ -227,7 +263,7 @@ static gboolean finish_panel_wait(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
-static void paint(struct app *a, const char *const *choices, int count, int selected) {
+static void paint(struct app *a, const char *const *choices, int count, int selected, bool has_next) {
     if (!count || !a->active) { hide(a); return; }
     if (selected == PANEL_STATUS) {
         g_clear_handle_id(&a->panel_wait, g_source_remove);
@@ -235,7 +271,7 @@ static void paint(struct app *a, const char *const *choices, int count, int sele
         /* The client may send its new caret only after it receives the preedit. */
         a->panel_wait = g_timeout_add(24, finish_panel_wait, a);
     }
-    if (panel_content_update(&a->panel, choices, count, selected, a->scale, a->theme.dark))
+    if (panel_content_update(&a->panel, choices, count, selected, a->scale, a->theme.dark, has_next))
         a->panel_pending = true;
     draw_panel(a);
 }
@@ -249,7 +285,7 @@ static gboolean expire_status(gpointer data) {
 
 static void paint_status(struct app *a) {
     const char *items[] = {a->status};
-    paint(a, items, 1, PANEL_STATUS);
+    paint(a, items, 1, PANEL_STATUS, false);
 }
 
 static void show_status(struct app *a, const char *label) {
@@ -264,14 +300,14 @@ static void paint_context(struct app *a, const RimeContext *ctx) {
     const char *choices[CANDIDATES];
     int count = MIN(ctx->menu.num_candidates, link_settings.candidates);
     for (int i = 0; i < count; i++) choices[i] = ctx->menu.candidates[i].text;
-    paint(a, choices, count, ctx->menu.highlighted_candidate_index);
+    paint(a, choices, count, ctx->menu.highlighted_candidate_index, !ctx->menu.is_last_page);
 }
 
 static void paint_japanese(struct app *a) {
     const char *choices[CANDIDATES] = {0};
     int selected = 0;
     int count = japanese_candidates(a->input.jp, choices, link_settings.candidates, &selected);
-    paint(a, choices, count, selected);
+    paint(a, choices, count, selected, japanese_can_advance(a->input.jp));
 }
 
 static void repaint(gpointer data) {
@@ -321,13 +357,32 @@ static void scale_changed(void *data, struct wl_surface *surface, int32_t scale)
     struct app *a = data;
     if (scale >= 1 && scale <= 8 && scale != a->scale) {
         a->scale = scale;
-        repaint(a);
+        if (a->panel.count > 0) {
+            a->panel.scale = scale;
+            a->panel_pending = true;
+            draw_panel(a);
+        }
     }
 }
-static void surface_output(void *data, struct wl_surface *surface, struct wl_output *output) {}
+static void redraw_floating_panel(struct app *a) {
+    if (!a->panel_layout.floating || !a->visible) return;
+    a->panel_pending = true;
+    draw_panel(a);
+}
+
+static void panel_output_enter(void *data, struct wl_surface *surface, struct wl_output *output) {
+    struct app *a = data;
+    a->panel_output = output;
+    redraw_floating_panel(a);
+}
+
+static void panel_output_leave(void *data, struct wl_surface *surface, struct wl_output *output) {
+    struct app *a = data;
+    if (a->panel_output == output) panel_output_enter(a, surface, NULL);
+}
 static void transform_changed(void *data, struct wl_surface *surface, uint32_t transform) {}
 static const struct wl_surface_listener surface_listener = {
-    .enter = surface_output, .leave = surface_output,
+    .enter = panel_output_enter, .leave = panel_output_leave,
     .preferred_buffer_scale = scale_changed, .preferred_buffer_transform = transform_changed,
 };
 
@@ -363,6 +418,62 @@ static bool editable(const struct app *a) {
     return a->active && !(a->hint & HINT_SENSITIVE) &&
            a->purpose != PURPOSE_PASSWORD && a->purpose != PURPOSE_PIN;
 }
+
+static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t serial,
+                          struct wl_surface *surface, wl_fixed_t x, wl_fixed_t y) {
+    struct app *a = data;
+    a->pointer_inside = surface == a->surface;
+    a->pointer_x = wl_fixed_to_double(x);
+    a->pointer_y = wl_fixed_to_double(y);
+}
+
+static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t serial,
+                          struct wl_surface *surface) {
+    struct app *a = data;
+    a->pointer_inside = false;
+}
+
+static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
+                           wl_fixed_t x, wl_fixed_t y) {
+    struct app *a = data;
+    a->pointer_x = wl_fixed_to_double(x);
+    a->pointer_y = wl_fixed_to_double(y);
+}
+
+static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial,
+                           uint32_t time, uint32_t button, uint32_t state) {
+    struct app *a = data;
+    if (button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_RELEASED || !a->pointer_inside ||
+        !a->visible || a->panel_pending || !editable(a)) return;
+    int action = panel_action_at(&a->panel_layout, a->pointer_x, a->pointer_y);
+    if (input_panel_action(&a->input, a->rime, a->session, action)) publish(a);
+}
+
+static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
+                         uint32_t axis, wl_fixed_t value) {}
+static const struct wl_pointer_listener pointer_listener = {
+    .enter = pointer_enter, .leave = pointer_leave, .motion = pointer_motion,
+    .button = pointer_button, .axis = pointer_axis,
+};
+
+static void seat_capabilities(void *data, struct wl_seat *seat, uint32_t capabilities) {
+    struct app *a = data;
+    if (capabilities & WL_SEAT_CAPABILITY_POINTER) {
+        if (!a->pointer) {
+            a->pointer = wl_seat_get_pointer(seat);
+            wl_pointer_add_listener(a->pointer, &pointer_listener, a);
+        }
+    } else if (a->pointer) {
+        wl_pointer_destroy(a->pointer);
+        a->pointer = NULL;
+        a->pointer_inside = false;
+    }
+}
+
+static void seat_name(void *data, struct wl_seat *seat, const char *name) {}
+static const struct wl_seat_listener seat_listener = {
+    .capabilities = seat_capabilities, .name = seat_name,
+};
 
 static void toggle_mode(struct app *a) {
     const char *label = input_cycle(&a->input, a->rime, a->session);
@@ -517,6 +628,36 @@ static void rect(void *data, struct zwp_input_popup_surface_v2 *popup,
 }
 static const struct zwp_input_popup_surface_v2_listener popup_listener = {rect};
 
+static void output_geometry(void *data, struct wl_output *output,
+                            int32_t x, int32_t y, int32_t physical_w, int32_t physical_h,
+                            int32_t subpixel, const char *make, const char *model, int32_t transform) {
+    struct panel_output *info = data;
+    info->transform = transform;
+}
+
+static void output_mode(void *data, struct wl_output *output, uint32_t flags,
+                        int32_t width, int32_t height, int32_t refresh) {
+    struct panel_output *info = data;
+    if (flags & WL_OUTPUT_MODE_CURRENT) {
+        info->width = width;
+        info->height = height;
+    }
+}
+
+static void output_done(void *data, struct wl_output *output) {
+    struct panel_output *info = data;
+    redraw_floating_panel(info->app);
+}
+
+static void output_scale(void *data, struct wl_output *output, int32_t scale) {
+    struct panel_output *info = data;
+    info->scale = MAX(1, scale);
+}
+
+static const struct wl_output_listener output_listener = {
+    .geometry = output_geometry, .mode = output_mode, .done = output_done, .scale = output_scale,
+};
+
 static void global(void *data, struct wl_registry *reg, uint32_t id,
                    const char *interface, uint32_t version) {
     struct app *a = data;
@@ -525,12 +666,36 @@ static void global(void *data, struct wl_registry *reg, uint32_t id,
         a->field = wl_registry_bind(reg, id, &iface##_interface, MIN(version, ver))
     BIND(compositor, wl_compositor, 6);
     BIND(shm, wl_shm, 1);
-    BIND(seat, wl_seat, 1);
     BIND(manager, zwp_input_method_manager_v2, 1);
     BIND(vk_manager, zwp_virtual_keyboard_manager_v1, 1);
 #undef BIND
+    bool floating = link_settings.panel_style == LINK_PANEL_FLOATING;
+    if (!a->seat && !strcmp(interface, wl_seat_interface.name)) {
+        a->seat = wl_registry_bind(reg, id, &wl_seat_interface, 1);
+        if (floating) wl_seat_add_listener(a->seat, &seat_listener, a);
+    } else if (floating && version >= 2 && !strcmp(interface, wl_output_interface.name)) {
+        struct panel_output *output = g_new0(struct panel_output, 1);
+        output->app = a;
+        output->name = id;
+        output->scale = 1;
+        output->proxy = wl_registry_bind(reg, id, &wl_output_interface, 2);
+        output->next = a->outputs;
+        a->outputs = output;
+        wl_output_add_listener(output->proxy, &output_listener, output);
+    }
 }
-static void removed(void *data, struct wl_registry *reg, uint32_t id) {}
+static void removed(void *data, struct wl_registry *reg, uint32_t id) {
+    struct app *a = data;
+    struct panel_output **entry = &a->outputs;
+    while (*entry && (*entry)->name != id) entry = &(*entry)->next;
+    if (!*entry) return;
+    struct panel_output *output = *entry;
+    *entry = output->next;
+    if (a->panel_output == output->proxy) a->panel_output = NULL;
+    wl_output_destroy(output->proxy);
+    g_free(output);
+    redraw_floating_panel(a);
+}
 static const struct wl_registry_listener registry_listener = {global, removed};
 
 static int engine_check(struct app *a) {
@@ -641,6 +806,13 @@ int main(int argc, char **argv) {
     if (a.panel_frame) wl_callback_destroy(a.panel_frame);
     for (unsigned i = 0; i < G_N_ELEMENTS(a.panel_buffers); i++)
         free_panel_buffer(&a.panel_buffers[i]);
+    while (a.outputs) {
+        struct panel_output *output = a.outputs;
+        a.outputs = output->next;
+        wl_output_destroy(output->proxy);
+        g_free(output);
+    }
+    if (a.pointer) wl_pointer_destroy(a.pointer);
     if (a.display) wl_display_disconnect(a.display);
     xkb_state_unref(a.keys);
     xkb_context_unref(a.xkb);

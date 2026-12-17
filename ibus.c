@@ -55,7 +55,7 @@ static void paint_status(QingyinEngine *e)
     IBusEngine *engine = IBUS_ENGINE(e);
     const char *items[] = {status_label};
     x11_panel_show(engine->cursor_area.x, engine->cursor_area.y,
-                   engine->cursor_area.height, items, 1, PANEL_STATUS, theme.dark);
+                   engine->cursor_area.height, items, 1, PANEL_STATUS, theme.dark, false);
 }
 
 static void show_status(QingyinEngine *e, const char *label)
@@ -76,7 +76,7 @@ static void paint_context(QingyinEngine *e, const RimeContext *ctx)
     for (int i = 0; i < count; ++i) choices[i] = ctx->menu.candidates[i].text;
     x11_panel_show(engine->cursor_area.x, engine->cursor_area.y,
                    engine->cursor_area.height, choices, count,
-                   ctx->menu.highlighted_candidate_index, theme.dark);
+                   ctx->menu.highlighted_candidate_index, theme.dark, !ctx->menu.is_last_page);
     visible_engine = count > 0 ? e : NULL;
 }
 
@@ -87,7 +87,7 @@ static void paint_japanese(QingyinEngine *e)
     int selected = 0;
     int count = japanese_candidates(e->input.jp, choices, link_settings.candidates, &selected);
     x11_panel_show(engine->cursor_area.x, engine->cursor_area.y,
-                   engine->cursor_area.height, choices, count, selected, theme.dark);
+                   engine->cursor_area.height, choices, count, selected, theme.dark, japanese_can_advance(e->input.jp));
     visible_engine = count > 0 ? e : NULL;
 }
 
@@ -136,6 +136,13 @@ static void publish(QingyinEngine *e)
                                             cursor, *preedit != 0, IBUS_ENGINE_PREEDIT_CLEAR);
     paint_context(e, &ctx);
     rime->free_context(&ctx);
+}
+
+static void panel_clicked(int action)
+{
+    QingyinEngine *e = visible_engine;
+    if (e && !e->sensitive && e->session && input_panel_action(&e->input, rime, e->session, action))
+        publish(e);
 }
 
 static void reset(IBusEngine *engine)
@@ -324,6 +331,7 @@ int main(void)
     if (!ibus_bus_register_component(bus, component)) return 1;
     g_signal_connect(bus, "disconnected", G_CALLBACK(ibus_quit), NULL);
     g_print("link输入法 IBus 接口已注册\n");
+    x11_panel_set_action_handler(panel_clicked);
     theme_start(&theme, repaint, NULL);
     ibus_main();
     clear_status();

@@ -4,18 +4,23 @@
 #include <cairo.h>
 #include <math.h>
 #include <pango/pangocairo.h>
-#include <string.h>
 
 enum {
     MARGIN = 2, ITEM_HEIGHT = 31, ITEM_GAP = 2,
     NUMBER_GAP = 3,
+    FLOAT_SHADOW = 6, FLOAT_INSET = 3, FLOAT_GAP = 2,
+    FLOAT_INNER = FLOAT_SHADOW + FLOAT_INSET,
+    FLOAT_NEXT_WIDTH = 31, FLOAT_SETTINGS_WIDTH = 32,
+    FLOAT_CONTROLS_WIDTH = FLOAT_NEXT_WIDTH + FLOAT_SETTINGS_WIDTH,
+    FLOAT_MAX_WIDTH = 700,
 };
 
 bool panel_content_update(PanelContent *content, const char *const *items,
-                          int count, int selected, int scale, bool dark)
+                          int count, int selected, int scale, bool dark, bool has_next)
 {
     bool changed = content->count != count || content->selected != selected ||
-                   content->scale != scale || content->dark != dark;
+                   content->scale != scale || content->dark != dark ||
+                   content->has_next != has_next;
     for (int i = 0; i < MAX(count, content->count); i++) {
         const char *item = i < count ? items[i] : NULL;
         if (!g_strcmp0(content->items[i], item)) continue;
@@ -27,19 +32,20 @@ bool panel_content_update(PanelContent *content, const char *const *items,
     content->selected = selected;
     content->scale = scale;
     content->dark = dark;
+    content->has_next = has_next;
     return changed;
 }
 
 void panel_content_clear(PanelContent *content)
 {
-    panel_content_update(content, NULL, 0, 0, 0, false);
+    panel_content_update(content, NULL, 0, 0, 0, false, false);
 }
 
-static PangoLayout *new_layout(cairo_t *cr)
+static PangoLayout *new_layout(cairo_t *cr, int font_size)
 {
     PangoLayout *layout = pango_cairo_create_layout(cr);
     PangoFontDescription *font = pango_font_description_from_string("Noto Sans CJK SC, Noto Color Emoji, HanaMinB, BabelStone Han");
-    pango_font_description_set_size(font, link_settings.font_size * PANGO_SCALE);
+    pango_font_description_set_size(font, font_size * PANGO_SCALE);
     pango_layout_set_font_description(layout, font);
     pango_font_description_free(font);
     pango_layout_set_single_paragraph_mode(layout, TRUE);
@@ -69,58 +75,118 @@ static void rounded(cairo_t *cr, double x, double y, double w, double h, double 
     cairo_close_path(cr);
 }
 
-void panel_size(const char *const *candidates, int count, bool status,
-                double scale, int *width, int *height)
+static void classic_size(PangoLayout *text, const PanelContent *content, PanelLayout *layout)
 {
+    bool status = content->selected == PANEL_STATUS;
+    int inset = link_settings.standard_spacing ? 4 : 2;
+    int item_pad = link_settings.standard_spacing ? 8 : 6;
+    layout->width = 2 * (MARGIN + inset) + (status ? 0 : item_pad);
+    layout->height = item_height() + 2 * (MARGIN + inset);
+    for (int i = 0; i < content->count; ++i) {
+        char number[16];
+        g_snprintf(number, sizeof number, "%d.", i + 1);
+        layout->width += (i ? ITEM_GAP : 0) + 2 * item_pad + (status ? 0 : measure(text, number) + NUMBER_GAP)
+                         + measure(text, content->items[i]);
+    }
+}
+
+static int number_font_size(void)
+{
+    return MAX(8, link_settings.font_size - 3);
+}
+
+static void floating_size(PangoLayout *text, PangoLayout *numbers, const PanelContent *content,
+                          int max_width, PanelLayout *layout)
+{
+    layout->height = MAX(28, item_height() - 2) + 2 * FLOAT_INNER;
+    layout->item_padding = link_settings.standard_spacing ? 7 : 5;
+    layout->number_width = measure(numbers, "9");
+    int item_overhead = 2 * layout->item_padding + layout->number_width + NUMBER_GAP + FLOAT_GAP;
+    int ellipsis = measure(text, "…");
+    int budget = MIN(max_width, FLOAT_MAX_WIDTH) - 2 * FLOAT_INNER - FLOAT_CONTROLS_WIDTH;
+    budget = MAX(budget, FLOAT_GAP + 1);
+
+    int minimum[LINK_MAX_CANDIDATES];
+    int first = 0, end = content->count, preferred = CLAMP(content->selected, 0, end - 1);
+    int total = 0, minimum_total = 0;
+    for (int i = 0; i < end; i++) {
+        int natural = MIN(budget, measure(text, content->items[i]) + item_overhead);
+        layout->item_widths[i] = natural;
+        minimum[i] = MIN(natural, item_overhead + ellipsis);
+        total += natural;
+        minimum_total += minimum[i];
+    }
+
+    /* Keep the selected candidate and its original number on very narrow outputs. */
+    while (minimum_total > budget && end - first > 1) {
+        int i = preferred - first > end - 1 - preferred ? first++ : --end;
+        total -= layout->item_widths[i];
+        minimum_total -= minimum[i];
+        layout->item_widths[i] = 0;
+    }
+
+    int excess = MAX(0, total - budget);
+    int shrinkable = total - minimum_total;
+    int used = 0;
+    for (int i = first; i < end; i++) {
+        int room = layout->item_widths[i] - minimum[i];
+        int shrink = shrinkable ? excess * room / shrinkable : 0;
+        excess -= shrink;
+        shrinkable -= room;
+        layout->item_widths[i] -= shrink + FLOAT_GAP;
+        used += layout->item_widths[i] + FLOAT_GAP;
+    }
+    layout->controls_x = FLOAT_INNER + used;
+    layout->width = layout->controls_x + FLOAT_CONTROLS_WIDTH + FLOAT_INNER;
+}
+
+void panel_layout(PanelLayout *layout, const PanelContent *content, double scale, int max_width)
+{
+    *layout = (PanelLayout){
+        .floating = link_settings.panel_style == LINK_PANEL_FLOATING &&
+                    content->selected != PANEL_STATUS && content->count > 0,
+        .has_next = content->has_next,
+    };
     cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t *cr = cairo_create(surface);
     cairo_scale(cr, scale, scale);
-    PangoLayout *layout = new_layout(cr);
-    int inset = link_settings.standard_spacing ? 4 : 2;
-    int item_pad = link_settings.standard_spacing ? 8 : 6;
-    *width = 2 * (MARGIN + inset) + (status ? 0 : item_pad);
-    *height = item_height() + 2 * (MARGIN + inset);
-    for (int i = 0; i < count; ++i) {
-        char number[16];
-        g_snprintf(number, sizeof number, "%d.", i + 1);
-        *width += (i ? ITEM_GAP : 0) + 2 * item_pad + (status ? 0 : measure(layout, number) + NUMBER_GAP)
-                  + measure(layout, candidates[i]);
+    g_autoptr(PangoLayout) text = new_layout(cr, link_settings.font_size);
+
+    if (layout->floating) {
+        g_autoptr(PangoLayout) numbers = new_layout(cr, number_font_size());
+        floating_size(text, numbers, content, max_width, layout);
+    } else {
+        classic_size(text, content, layout);
     }
-    g_object_unref(layout);
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
 }
 
-static void label(cairo_t *cr, PangoLayout *layout, const char *text, int x, int y)
+static void label(cairo_t *cr, PangoLayout *layout, const char *text, int x, int y, int row_height)
 {
     int height;
     pango_layout_set_text(layout, text, -1);
     pango_layout_get_pixel_size(layout, NULL, &height);
-    cairo_move_to(cr, x, y + (item_height() - height) / 2.0);
+    cairo_move_to(cr, x, y + (row_height - height) / 2.0);
     pango_cairo_show_layout(cr, layout);
 }
 
-void panel_draw(unsigned char *pixels, int width, int height, int stride,
-                double scale, const char *const *candidates, int count, int selected, bool dark)
+static void classic_draw(cairo_t *cr, const PanelLayout *geometry, const PanelContent *content)
 {
-    cairo_surface_t *surface = cairo_image_surface_create_for_data(
-        pixels, CAIRO_FORMAT_ARGB32, ceil(width * scale), ceil(height * scale), stride);
-    cairo_t *cr = cairo_create(surface);
-    cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
-    cairo_paint(cr);
-    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    cairo_scale(cr, scale, scale);
+    int width = geometry->width, height = geometry->height;
+    int selected = content->selected;
+    const char *const *candidates = (const char *const *)content->items;
 
     rounded(cr, MARGIN, MARGIN, width - 2 * MARGIN, height - 2 * MARGIN, 11);
-    const LinkPalette *palette = link_palette(dark);
+    const LinkPalette *palette = link_palette(content->dark);
     link_color(cr, palette->background);
     cairo_fill(cr);
 
-    PangoLayout *layout = new_layout(cr);
+    g_autoptr(PangoLayout) layout = new_layout(cr, link_settings.font_size);
     int inset = link_settings.standard_spacing ? 4 : 2;
     int item_pad = link_settings.standard_spacing ? 8 : 6;
     int x = MARGIN + inset, y = MARGIN + inset;
-    for (int i = 0; i < count; ++i) {
+    for (int i = 0; i < content->count; ++i) {
         int text_width = measure(layout, candidates[i]);
         char number[16];
         g_snprintf(number, sizeof number, "%d.", i + 1);
@@ -128,7 +194,7 @@ void panel_draw(unsigned char *pixels, int width, int height, int stride,
         int item_width = 2 * item_pad + number_width + text_width;
         if (i == selected) {
             int left = i == 0 ? MARGIN : x - ITEM_GAP / 2;
-            int right = i == count - 1 ? width - MARGIN : x + item_width + ITEM_GAP / 2;
+            int right = i == content->count - 1 ? width - MARGIN : x + item_width + ITEM_GAP / 2;
             cairo_save(cr);
             rounded(cr, MARGIN, MARGIN, width - 2 * MARGIN, height - 2 * MARGIN, 11);
             cairo_clip(cr);
@@ -143,8 +209,8 @@ void panel_draw(unsigned char *pixels, int width, int height, int stride,
                               114 * (selection & 255);
         uint32_t highlight_text = brightness > 165000 ? 0x151923 : 0xffffff;
         link_color(cr, i == selected ? highlight_text : palette->text);
-        if (selected != PANEL_STATUS) label(cr, layout, number, x + item_pad, y);
-        label(cr, layout, candidates[i], x + item_pad + number_width, y);
+        if (selected != PANEL_STATUS) label(cr, layout, number, x + item_pad, y, item_height());
+        label(cr, layout, candidates[i], x + item_pad + number_width, y, item_height());
         x += item_width + ITEM_GAP;
     }
 
@@ -152,10 +218,128 @@ void panel_draw(unsigned char *pixels, int width, int height, int stride,
     link_color(cr, palette->border);
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
+}
 
-    g_object_unref(layout);
+static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelContent *content)
+{
+    int w = layout->width - 2 * FLOAT_SHADOW, h = layout->height - 2 * FLOAT_SHADOW;
+    for (int spread = FLOAT_SHADOW - 1; spread >= 1; spread--) {
+        rounded(cr, FLOAT_SHADOW - spread, FLOAT_SHADOW + 1 - spread,
+                w + 2 * spread, h + 2 * spread, 12 + spread);
+        cairo_set_source_rgba(cr, 0, 0, 0, 0.021);
+        cairo_fill(cr);
+    }
+    rounded(cr, FLOAT_SHADOW, FLOAT_SHADOW, w, h, 12);
+    link_color(cr, 0xffffff);
+    cairo_fill(cr);
+
+    g_autoptr(PangoLayout) text = new_layout(cr, link_settings.font_size);
+    g_autoptr(PangoLayout) numbers = new_layout(cr, number_font_size());
+    pango_layout_set_ellipsize(text, PANGO_ELLIPSIZE_END);
+    int x = FLOAT_INNER, row_height = layout->height - 2 * FLOAT_INNER;
+    for (int i = 0; i < content->count; i++) {
+        int item_width = layout->item_widths[i];
+        if (!item_width) continue;
+        bool selected = i == content->selected;
+        if (selected) {
+            rounded(cr, x, FLOAT_INNER, item_width, row_height, MIN(8, item_width / 2.0));
+            link_color(cr, 0x2461eb);
+            cairo_fill(cr);
+        }
+        char number[] = {(char)('1' + i), '\0'};
+        int text_x = x + layout->item_padding;
+        cairo_save(cr);
+        cairo_rectangle(cr, x, FLOAT_INNER, item_width, row_height);
+        cairo_clip(cr);
+        link_color(cr, selected ? 0xffffff : 0x8a8a8a);
+        label(cr, numbers, number, text_x, FLOAT_INNER, row_height);
+        text_x += layout->number_width + NUMBER_GAP;
+        int text_width = x + item_width - layout->item_padding - text_x;
+        if (text_width > 0) {
+            pango_layout_set_width(text, text_width * PANGO_SCALE);
+            link_color(cr, selected ? 0xffffff : 0x333333);
+            label(cr, text, content->items[i], text_x, FLOAT_INNER, row_height);
+        }
+        cairo_restore(cr);
+        x += item_width + FLOAT_GAP;
+    }
+
+    double center_y = layout->height / 2.0;
+    double arrow_x = layout->controls_x + FLOAT_NEXT_WIDTH / 2.0;
+    link_color(cr, layout->has_next ? 0x777777 : 0xbbbbbb);
+    cairo_set_line_width(cr, 1.35);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_move_to(cr, arrow_x - 5, center_y - 2);
+    cairo_line_to(cr, arrow_x, center_y + 3);
+    cairo_line_to(cr, arrow_x + 5, center_y - 2);
+    cairo_stroke(cr);
+
+    x = layout->controls_x + FLOAT_NEXT_WIDTH;
+    link_color(cr, 0xeeeeee);
+    cairo_set_line_width(cr, 1);
+    cairo_move_to(cr, x + 0.5, center_y - 11);
+    cairo_line_to(cr, x + 0.5, center_y + 11);
+    cairo_stroke(cr);
+
+    /* Draw the settings shortcut symbol without depending on a symbol font. */
+    link_color(cr, 0x777777);
+    double icon_x = x + FLOAT_SETTINGS_WIDTH / 2.0;
+    cairo_set_line_width(cr, 1.1);
+    const double inner = 2.3, outer = 4.5, radius = outer - inner;
+    cairo_move_to(cr, icon_x - inner, center_y - outer);
+    cairo_arc_negative(cr, icon_x - outer, center_y - outer, radius, 0, -1.5 * G_PI);
+    cairo_line_to(cr, icon_x + outer, center_y - inner);
+    cairo_arc_negative(cr, icon_x + outer, center_y - outer, radius, G_PI / 2, -G_PI);
+    cairo_line_to(cr, icon_x + inner, center_y + outer);
+    cairo_arc_negative(cr, icon_x + outer, center_y + outer, radius, G_PI, -G_PI / 2);
+    cairo_line_to(cr, icon_x - outer, center_y + inner);
+    cairo_arc_negative(cr, icon_x - outer, center_y + outer, radius, -G_PI / 2, -2 * G_PI);
+    cairo_close_path(cr);
+    cairo_stroke(cr);
+}
+
+void panel_draw(unsigned char *pixels, const PanelLayout *layout, int stride,
+                double scale, const PanelContent *content)
+{
+    cairo_surface_t *surface = cairo_image_surface_create_for_data(
+        pixels, CAIRO_FORMAT_ARGB32, ceil(layout->width * scale), ceil(layout->height * scale), stride);
+    cairo_t *cr = cairo_create(surface);
+    cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+    cairo_paint(cr);
+    cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    cairo_scale(cr, scale, scale);
+
+    if (layout->floating) floating_draw(cr, layout, content);
+    else classic_draw(cr, layout, content);
+
     cairo_destroy(cr);
     cairo_surface_destroy(surface);
+}
+
+bool panel_input_bounds(const PanelLayout *layout, int *x, int *y, int *width, int *height)
+{
+    if (!layout->floating) return false;
+    *x = *y = FLOAT_SHADOW;
+    *width = layout->width - 2 * FLOAT_SHADOW;
+    *height = layout->height - 2 * FLOAT_SHADOW;
+    return true;
+}
+
+int panel_action_at(const PanelLayout *layout, double x, double y)
+{
+    if (!layout->floating || y < FLOAT_INNER || y >= layout->height - FLOAT_INNER ||
+        x < FLOAT_INNER || x >= layout->width - FLOAT_INNER)
+        return PANEL_NO_ACTION;
+    int left = FLOAT_INNER;
+    for (int i = 0; i < LINK_MAX_CANDIDATES; i++) {
+        int width = layout->item_widths[i];
+        if (!width) continue;
+        if (x >= left && x < left + width) return i;
+        left += width + FLOAT_GAP;
+    }
+    if (x >= layout->controls_x + FLOAT_NEXT_WIDTH) return PANEL_SETTINGS;
+    return x >= layout->controls_x && layout->has_next ? PANEL_NEXT : PANEL_NO_ACTION;
 }
 
 #ifdef PANEL_PREVIEW
@@ -165,12 +349,15 @@ int main(int argc, char **argv)
     bool dark = argc > 1 && g_str_equal(argv[1], "--dark");
     const char *candidates[] = {"开心", "😄", "😃", "开新", "开", "𫔭", "凯"};
     const int scale = 2, count = G_N_ELEMENTS(candidates);
-    int width, height;
-    panel_size(candidates, count, false, scale, &width, &height);
+    PanelContent content = {0};
+    PanelLayout layout;
+    panel_content_update(&content, candidates, count, 0, scale, dark, true);
+    panel_layout(&layout, &content, scale, FLOAT_MAX_WIDTH);
     cairo_surface_t *surface = cairo_image_surface_create(
-        CAIRO_FORMAT_ARGB32, width * scale, height * scale);
-    panel_draw(cairo_image_surface_get_data(surface), width, height,
-               cairo_image_surface_get_stride(surface), scale, candidates, count, 0, dark);
+        CAIRO_FORMAT_ARGB32, layout.width * scale, layout.height * scale);
+    panel_draw(cairo_image_surface_get_data(surface), &layout,
+               cairo_image_surface_get_stride(surface), scale, &content);
+    panel_content_clear(&content);
     cairo_surface_mark_dirty(surface);
     cairo_status_t status = cairo_surface_write_to_png(surface, dark ? "panel-preview-dark.png" : "panel-preview.png");
     cairo_surface_destroy(surface);

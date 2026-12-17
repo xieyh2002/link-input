@@ -29,7 +29,7 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
               bash gcc make pkg-config libwayland-dev libwayland-bin \
               libxkbcommon-dev libcairo2-dev libpango1.0-dev libglib2.0-dev \
-              librime-dev libibus-1.0-dev libx11-dev libxext-dev libxrender-dev \
+              librime-dev libibus-1.0-dev libx11-dev libxext-dev libxrender-dev libxrandr-dev \
               dpkg-dev file
             bash packaging/deb/build.sh "'"$VERSION"'"
           '
@@ -56,7 +56,7 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src fedora:44 bash -euxo pipefail -c '
             dnf install -y rpm-build gcc make pkgconf-pkg-config \
               wayland-devel libxkbcommon-devel cairo-devel pango-devel \
-              glib2-devel librime-devel ibus-devel libX11-devel libXext-devel libXrender-devel
+              glib2-devel librime-devel ibus-devel libX11-devel libXext-devel libXrender-devel libXrandr-devel
             mkdir -p /root/rpmbuild/SOURCES /root/rpmbuild/SPECS
             cp /src/rpm-sources/link-input-'"$VERSION"'.tar.gz /root/rpmbuild/SOURCES/
             sed "s/^Version:.*/Version:        '"$VERSION"'/" /src/packaging/rpm/link-input.spec > /root/rpmbuild/SPECS/link-input.spec

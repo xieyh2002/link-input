@@ -1,4 +1,4 @@
-PKGS = wayland-client xkbcommon pangocairo gio-2.0
+PKGS = wayland-client xkbcommon pangocairo gio-unix-2.0
 RIME_CFLAGS ?= $(shell pkg-config --cflags rime 2>/dev/null)
 RIME_LIBS ?= $(shell pkg-config --libs rime 2>/dev/null || echo -lrime)
 CPPFLAGS += -Ibuild $(shell pkg-config --cflags $(PKGS)) $(RIME_CFLAGS)
@@ -42,7 +42,7 @@ preview: build/panel-preview
 IBUS_CFLAGS ?= $(shell pkg-config --cflags ibus-1.0)
 IBUS_LIBS ?= $(shell pkg-config --libs ibus-1.0)
 
-X11_PANEL_PKGS = cairo-xlib-xrender x11 xext xrender
+X11_PANEL_PKGS = cairo-xlib-xrender x11 xext xrender xrandr
 build/qingyin-ibus: ibus.c x11-panel.c x11-panel.h panel.c panel.h emoji.h pinyin-phrases.h pinyin-correction.h pinyin-fuzzy.h theme.c theme.h input-mode.h japanese.c japanese.h settings.c settings.h | build
 	$(CC) $(CPPFLAGS) $(IBUS_CFLAGS) $(shell pkg-config --cflags $(X11_PANEL_PKGS)) $(CFLAGS) $(LDFLAGS) -o $@ ibus.c x11-panel.c panel.c theme.c japanese.c settings.c $(LDLIBS) -ldl $(IBUS_LIBS) $(shell pkg-config --libs $(X11_PANEL_PKGS))
 

@@ -21,6 +21,7 @@ BuildRequires:  ibus-devel
 BuildRequires:  libX11-devel
 BuildRequires:  libXext-devel
 BuildRequires:  libXrender-devel
+BuildRequires:  libXrandr-devel
 
 Requires:       brise
 Requires:       gtk4

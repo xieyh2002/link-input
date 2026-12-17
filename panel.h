@@ -4,21 +4,34 @@
 #include <stdbool.h>
 #include "settings.h"
 
-#define PANEL_STATUS (-2)
+enum {
+    PANEL_STATUS = -2,
+    PANEL_NO_ACTION = -1,
+    PANEL_NEXT = LINK_MAX_CANDIDATES,
+    PANEL_SETTINGS,
+};
 
 typedef struct {
     char *items[LINK_MAX_CANDIDATES];
     int count, selected, scale;
-    bool dark;
+    bool dark, has_next;
 } PanelContent;
 
+typedef struct {
+    int width, height;
+    int item_widths[LINK_MAX_CANDIDATES];
+    int number_width, item_padding, controls_x;
+    bool floating, has_next;
+} PanelLayout;
+
 bool panel_content_update(PanelContent *content, const char *const *items,
-                          int count, int selected, int scale, bool dark);
+                          int count, int selected, int scale, bool dark, bool has_next);
 void panel_content_clear(PanelContent *content);
 
-void panel_size(const char *const *candidates, int count, bool status,
-                double scale, int *width, int *height);
-void panel_draw(unsigned char *pixels, int width, int height, int stride,
-                double scale, const char *const *candidates, int count, int selected, bool dark);
+void panel_layout(PanelLayout *layout, const PanelContent *content, double scale, int max_width);
+void panel_draw(unsigned char *pixels, const PanelLayout *layout, int stride,
+                double scale, const PanelContent *content);
+bool panel_input_bounds(const PanelLayout *layout, int *x, int *y, int *width, int *height);
+int panel_action_at(const PanelLayout *layout, double x, double y);
 
 #endif

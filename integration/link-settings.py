@@ -25,6 +25,7 @@ DEFAULTS = {
         "theme": "system",
         "font_size": "14",
         "spacing": "compact",
+        "panel_style": "classic",
     },
     "Light": {
         "background": "#ffffff",
@@ -53,6 +54,7 @@ CHOICES = {
     "chinese": (("全拼", "full"), ("双拼", "double")),
     "theme": (("跟随系统", "system"), ("浅色", "light"), ("深色", "dark")),
     "spacing": (("紧凑", "compact"), ("标准", "standard")),
+    "panel_style": (("原有样式", "classic"), ("简约悬浮", "floating")),
 }
 VALUE_BY_LABEL = {
     key: {text: value for text, value in choices}
@@ -196,7 +198,7 @@ class SettingsWindow(Gtk.ApplicationWindow):
         super().__init__(application=application, title="link输入法 设置", default_width=760, default_height=640)
         self.set_icon_name("link-input")
         self.settings = read_settings(CONFIG_PATH)
-        self.choice_buttons = {"language": [], "chinese": [], "theme": [], "spacing": []}
+        self.choice_buttons = {key: [] for key in CHOICES}
         self.japanese_switch = None
         self.spinners = {}
         self.color_buttons = {"Light": {}, "Dark": {}}
@@ -226,6 +228,7 @@ class SettingsWindow(Gtk.ApplicationWindow):
         content.append(pinyin_group)
 
         appearance_group = self.make_group("外观")
+        self.make_choices(appearance_group, "候选栏样式", "panel_style")
         self.make_choices(appearance_group, "主题", "theme")
         self.make_choices(appearance_group, "候选栏间距", "spacing")
         self.make_spin(appearance_group, "候选栏字号（pt）", "Appearance", "font_size", 10, 28)

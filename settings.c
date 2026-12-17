@@ -2,7 +2,7 @@
 #include <glib.h>
 #include <string.h>
 
-#define DEFAULT_SETTINGS { .language = LINK_ZH, .japanese = true, .candidates = 7, .font_size = LINK_DEFAULT_FONT_SIZE, .theme = LINK_SYSTEM, \
+#define DEFAULT_SETTINGS { .language = LINK_ZH, .japanese = true, .candidates = 7, .font_size = LINK_DEFAULT_FONT_SIZE, .theme = LINK_SYSTEM, .panel_style = LINK_PANEL_CLASSIC, \
     .light = {0xffffff, 0x1c293b, 0x007aff, 0xd1d1d1}, .dark = {0x1f2126, 0xf0f2f7, 0x007aff, 0x4d525e} }
 
 LinkSettings link_settings = DEFAULT_SETTINGS;
@@ -38,7 +38,10 @@ void link_settings_load(void)
     g_autofree char *chinese = g_key_file_get_string(file, "Input", "chinese", NULL);
     g_autofree char *theme = g_key_file_get_string(file, "Appearance", "theme", NULL);
     g_autofree char *spacing = g_key_file_get_string(file, "Appearance", "spacing", NULL);
+    g_autofree char *panel_style = g_key_file_get_string(file, "Appearance", "panel_style", NULL);
     link_settings.standard_spacing = !g_strcmp0(spacing, "standard");
+    if (panel_style && !g_ascii_strcasecmp(g_strstrip(panel_style), "floating"))
+        link_settings.panel_style = LINK_PANEL_FLOATING;
     g_autoptr(GError) error = NULL;
     gboolean jp = g_key_file_get_boolean(file, "Input", "japanese", &error);
     if (!error) link_settings.japanese = jp;

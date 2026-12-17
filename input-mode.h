@@ -2,11 +2,13 @@
 #define QINGYIN_INPUT_MODE_H
 #include <rime_api.h>
 #include <glib.h>
+#include <gio/gdesktopappinfo.h>
 #include <stdint.h>
 #include <string.h>
 #include <stdbool.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include "japanese.h"
+#include "panel.h"
 #include "settings.h"
 
 #define FULL_PINYIN "luna_pinyin_simp"
@@ -135,5 +137,26 @@ static inline bool input_key(InputState *input, RimeApi *rime, RimeSessionId ses
     if (input->mode == INPUT_JAPANESE)
         return input->jp && japanese_key(input->jp, sym, shift);
     return rime->process_key(session, (int)sym, shift ? 1 : 0);
+}
+
+static inline bool input_panel_action(InputState *input, RimeApi *rime, RimeSessionId session,
+                                      int action)
+{
+    if (action == PANEL_NO_ACTION || input->english) return false;
+    if (action == PANEL_SETTINGS) {
+        g_autoptr(GDesktopAppInfo) app = g_desktop_app_info_new("io.github.qingyin.LinkSettings.desktop");
+        g_autoptr(GError) error = NULL;
+        if (!app)
+            g_warning("无法打开输入法设置：找不到已安装的设置入口");
+        else if (!g_app_info_launch(G_APP_INFO(app), NULL, NULL, &error))
+            g_warning("无法打开输入法设置：%s", error->message);
+        return false;
+    }
+    if (action == PANEL_NEXT)
+        return input_key(input, rime, session,
+                         input->mode == INPUT_JAPANESE ? XKB_KEY_Down : XKB_KEY_Page_Down, false);
+    if (input->mode == INPUT_JAPANESE)
+        return input_key(input, rime, session, XKB_KEY_1 + action, false);
+    return rime->select_candidate_on_current_page(session, action);
 }
 #endif

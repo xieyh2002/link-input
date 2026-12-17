@@ -34,7 +34,7 @@ systemctl --user daemon-reload
 ```sh
 sudo apt install build-essential pkg-config libwayland-dev libxkbcommon-dev \
   libcairo2-dev libpango1.0-dev libglib2.0-dev librime-dev libibus-1.0-dev \
-  libx11-dev libxext-dev libxrender-dev
+  libx11-dev libxext-dev libxrender-dev libxrandr-dev
 bash packaging/deb/build.sh 0.2.2
 ```
 
@@ -47,7 +47,7 @@ bash packaging/deb/build.sh 0.2.2
 ```sh
 sudo dnf install gcc make pkgconf-pkg-config wayland-devel libxkbcommon-devel \
   cairo-devel pango-devel glib2-devel librime-devel brise \
-  ibus ibus-devel libX11-devel libXext-devel libXrender-devel gtk4 gtk4-devel python3-gobject-base
+  ibus ibus-devel libX11-devel libXext-devel libXrender-devel libXrandr-devel gtk4 gtk4-devel python3-gobject-base
 # 可选：日文转换和彩色表情
 sudo dnf install anthy-unicode google-noto-color-emoji-fonts
 ```

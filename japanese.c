@@ -52,6 +52,7 @@ struct Japanese {
     char *text, *commit;
     char *choices[PAGE_SIZE];
     int first, count, selected;
+    bool can_advance;
     GArray *edits;
 };
 
@@ -98,9 +99,11 @@ static void collect_choices(Japanese *jp, AnthyContext *ctx, AnthyPreedit *v)
 {
     for (int i = 0; i < PAGE_SIZE; i++) g_clear_pointer(&jp->choices[i], g_free);
     jp->count = jp->first = jp->selected = 0;
+    jp->can_advance = false;
     if (!v || v->state != ANTHY_CONVERTING || !v->cur_segment ||
         v->cur_segment->nr_cand <= 0) return;
     AnthySegment *active = v->cur_segment;
+    jp->can_advance = active->nr_cand > 1;
     int index = CLAMP(active->cand_no, 0, active->nr_cand - 1);
     int page_size = link_settings.candidates;
     jp->first = (index / page_size) * page_size;
@@ -252,6 +255,11 @@ bool japanese_key(Japanese *jp, uint32_t sym, bool shift)
 const char *japanese_preedit(Japanese *jp)
 {
     return jp && jp->text ? jp->text : "";
+}
+
+bool japanese_can_advance(const Japanese *jp)
+{
+    return jp && jp->can_advance;
 }
 
 int japanese_candidates(Japanese *jp, const char **items, int cap, int *selected)

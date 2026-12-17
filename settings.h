@@ -10,6 +10,7 @@
 
 typedef enum { LINK_ZH, LINK_EN, LINK_JA } LinkLanguage;
 typedef enum { LINK_SYSTEM, LINK_LIGHT, LINK_DARK } LinkTheme;
+typedef enum { LINK_PANEL_CLASSIC, LINK_PANEL_FLOATING } LinkPanelStyle;
 typedef struct {
     uint32_t background, text, selected, border;
 } LinkPalette;
@@ -18,6 +19,7 @@ typedef struct {
     bool double_pinyin, japanese;
     int candidates, font_size;
     LinkTheme theme;
+    LinkPanelStyle panel_style;
     bool standard_spacing;
     LinkPalette light, dark;
 } LinkSettings;
