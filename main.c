@@ -211,7 +211,7 @@ static int panel_max_width(const struct app *a) {
         if (output->proxy == a->panel_output) return width;
         fallback = MIN(fallback, width);
     }
-    return fallback;
+    return fallback == INT_MAX ? 1280 : fallback;
 }
 
 static void draw_panel(struct app *a) {
@@ -446,7 +446,13 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
     if (button != BTN_LEFT || state != WL_POINTER_BUTTON_STATE_RELEASED || !a->pointer_inside ||
         !a->visible || a->panel_pending || !editable(a)) return;
     int action = panel_action_at(&a->panel_layout, a->pointer_x, a->pointer_y);
-    if (input_panel_action(&a->input, a->rime, a->session, action)) publish(a);
+    if (action == PANEL_BROWSE) {
+        panel_browse(&a->panel, &a->panel_layout);
+        a->panel_pending = true;
+        draw_panel(a);
+    } else if (input_panel_action(&a->input, a->rime, a->session, action)) {
+        publish(a);
+    }
 }
 
 static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,

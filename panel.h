@@ -9,18 +9,20 @@ enum {
     PANEL_NO_ACTION = -1,
     PANEL_NEXT = LINK_MAX_CANDIDATES,
     PANEL_SETTINGS,
+    PANEL_BROWSE,
 };
 
 typedef struct {
     char *items[LINK_MAX_CANDIDATES];
-    int count, selected, scale;
+    int count, selected, scale, browse_from;
     bool dark, has_next;
 } PanelContent;
 
 typedef struct {
     int width, height;
     int item_widths[LINK_MAX_CANDIDATES];
-    int number_width, item_padding, controls_x;
+    int number_width, item_padding, controls_x, browse_next;
+    int clipped_prefix_bytes;
     bool floating, has_next;
 } PanelLayout;
 
@@ -33,5 +35,6 @@ void panel_draw(unsigned char *pixels, const PanelLayout *layout, int stride,
                 double scale, const PanelContent *content);
 bool panel_input_bounds(const PanelLayout *layout, int *x, int *y, int *width, int *height);
 int panel_action_at(const PanelLayout *layout, double x, double y);
+void panel_browse(PanelContent *content, const PanelLayout *layout);
 
 #endif

@@ -12,28 +12,28 @@ enum {
     FLOAT_INNER = FLOAT_SHADOW + FLOAT_INSET,
     FLOAT_NEXT_WIDTH = 31, FLOAT_SETTINGS_WIDTH = 32,
     FLOAT_CONTROLS_WIDTH = FLOAT_NEXT_WIDTH + FLOAT_SETTINGS_WIDTH,
-    FLOAT_MAX_WIDTH = 700,
 };
 
 bool panel_content_update(PanelContent *content, const char *const *items,
                           int count, int selected, int scale, bool dark, bool has_next)
 {
-    bool changed = content->count != count || content->selected != selected ||
-                   content->scale != scale || content->dark != dark ||
+    bool choices_changed = content->count != count || content->selected != selected;
+    bool changed = content->scale != scale || content->dark != dark ||
                    content->has_next != has_next;
     for (int i = 0; i < MAX(count, content->count); i++) {
         const char *item = i < count ? items[i] : NULL;
         if (!g_strcmp0(content->items[i], item)) continue;
         g_free(content->items[i]);
         content->items[i] = g_strdup(item);
-        changed = true;
+        choices_changed = true;
     }
+    if (choices_changed) content->browse_from = -1;
     content->count = count;
     content->selected = selected;
     content->scale = scale;
     content->dark = dark;
     content->has_next = has_next;
-    return changed;
+    return changed || choices_changed;
 }
 
 void panel_content_clear(PanelContent *content)
@@ -95,6 +95,25 @@ static int number_font_size(void)
     return MAX(8, link_settings.font_size - 3);
 }
 
+static int prefix_bytes(PangoLayout *layout, const char *text, int graphemes)
+{
+    int count;
+    const PangoLogAttr *attrs = pango_layout_get_log_attrs_readonly(layout, &count);
+    for (int i = 1; i < count - 1; i++)
+        if (attrs[i].is_cursor_position && --graphemes == 0)
+            return g_utf8_offset_to_pointer(text, i) - text;
+    return 0;
+}
+
+static int minimum_text_width(PangoLayout *layout, const char *text, int graphemes)
+{
+    int width = measure(layout, text);
+    int bytes = prefix_bytes(layout, text, graphemes);
+    if (!bytes) return width;
+    g_autofree char *prefix = g_strdup_printf("%.*s…", bytes, text);
+    return MIN(width, measure(layout, prefix));
+}
+
 static void floating_size(PangoLayout *text, PangoLayout *numbers, const PanelContent *content,
                           int max_width, PanelLayout *layout)
 {
@@ -102,22 +121,39 @@ static void floating_size(PangoLayout *text, PangoLayout *numbers, const PanelCo
     layout->item_padding = link_settings.standard_spacing ? 7 : 5;
     layout->number_width = measure(numbers, "9");
     int item_overhead = 2 * layout->item_padding + layout->number_width + NUMBER_GAP + FLOAT_GAP;
-    int ellipsis = measure(text, "…");
-    int budget = MIN(max_width, FLOAT_MAX_WIDTH) - 2 * FLOAT_INNER - FLOAT_CONTROLS_WIDTH;
-    budget = MAX(budget, FLOAT_GAP + 1);
+    int budget = MAX(max_width - 2 * FLOAT_INNER - FLOAT_CONTROLS_WIDTH, FLOAT_GAP + 1);
+    int preferred = CLAMP(content->selected, 0, content->count - 1);
 
     int minimum[LINK_MAX_CANDIDATES];
-    int first = 0, end = content->count, preferred = CLAMP(content->selected, 0, end - 1);
+    int first = 0, end = content->count;
     int total = 0, minimum_total = 0;
     for (int i = 0; i < end; i++) {
         int natural = MIN(budget, measure(text, content->items[i]) + item_overhead);
         layout->item_widths[i] = natural;
-        minimum[i] = MIN(natural, item_overhead + ellipsis);
         total += natural;
-        minimum_total += minimum[i];
+    }
+    if (total > budget) {
+        for (int i = 0; i < end; i++) {
+            int graphemes = i == preferred || i == content->browse_from ? 2 : 1;
+            minimum[i] = MIN(layout->item_widths[i],
+                             item_overhead + minimum_text_width(text, content->items[i], graphemes));
+            minimum_total += minimum[i];
+        }
+    } else {
+        for (int i = 0; i < end; i++) minimum[i] = layout->item_widths[i];
+        minimum_total = total;
     }
 
-    /* Keep the selected candidate and its original number on very narrow outputs. */
+    /* A click moves the visible range without changing the engine's current candidate. */
+    if (minimum_total > budget && content->browse_from >= 0) {
+        preferred = CLAMP(content->browse_from, 0, end - 1);
+        for (; first < preferred; first++) {
+            total -= layout->item_widths[first];
+            minimum_total -= minimum[first];
+            layout->item_widths[first] = 0;
+        }
+    }
+
     while (minimum_total > budget && end - first > 1) {
         int i = preferred - first > end - 1 - preferred ? first++ : --end;
         total -= layout->item_widths[i];
@@ -125,16 +161,33 @@ static void floating_size(PangoLayout *text, PangoLayout *numbers, const PanelCo
         layout->item_widths[i] = 0;
     }
 
+    if (end < content->count) layout->browse_next = end;
+    else if (first > 0 && (!content->has_next || content->browse_from < 0))
+        layout->browse_next = 0;
+
     int excess = MAX(0, total - budget);
     int shrinkable = total - minimum_total;
     int used = 0;
     for (int i = first; i < end; i++) {
         int room = layout->item_widths[i] - minimum[i];
-        int shrink = shrinkable ? excess * room / shrinkable : 0;
+        int shrink = shrinkable ? (gint64)excess * room / shrinkable : 0;
         excess -= shrink;
         shrinkable -= room;
         layout->item_widths[i] -= shrink + FLOAT_GAP;
         used += layout->item_widths[i] + FLOAT_GAP;
+    }
+    if (end - first == 1) {
+        const char *word = content->items[first];
+        int available = layout->item_widths[first] + FLOAT_GAP - item_overhead;
+        if (available > 0 && available < minimum_text_width(text, word, 1)) {
+            /* A recognizable first grapheme is more useful than a lone ellipsis. */
+            pango_layout_set_text(text, word, -1);
+            int bytes = prefix_bytes(text, word, 1);
+            if (bytes) {
+                g_autofree char *prefix = g_strndup(word, bytes);
+                if (measure(text, prefix) <= available) layout->clipped_prefix_bytes = bytes;
+            }
+        }
     }
     layout->controls_x = FLOAT_INNER + used;
     layout->width = layout->controls_x + FLOAT_CONTROLS_WIDTH + FLOAT_INNER;
@@ -146,6 +199,7 @@ void panel_layout(PanelLayout *layout, const PanelContent *content, double scale
         .floating = link_settings.panel_style == LINK_PANEL_FLOATING &&
                     content->selected != PANEL_STATUS && content->count > 0,
         .has_next = content->has_next,
+        .browse_next = -1,
     };
     cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t *cr = cairo_create(surface);
@@ -258,7 +312,9 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
         if (text_width > 0) {
             pango_layout_set_width(text, text_width * PANGO_SCALE);
             link_color(cr, selected ? 0xffffff : 0x333333);
-            label(cr, text, content->items[i], text_x, FLOAT_INNER, row_height);
+            g_autofree char *prefix = layout->clipped_prefix_bytes
+                ? g_strndup(content->items[i], layout->clipped_prefix_bytes) : NULL;
+            label(cr, text, prefix ? prefix : content->items[i], text_x, FLOAT_INNER, row_height);
         }
         cairo_restore(cr);
         x += item_width + FLOAT_GAP;
@@ -266,7 +322,7 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
 
     double center_y = layout->height / 2.0;
     double arrow_x = layout->controls_x + FLOAT_NEXT_WIDTH / 2.0;
-    link_color(cr, layout->has_next ? 0x777777 : 0xbbbbbb);
+    link_color(cr, layout->has_next || layout->browse_next >= 0 ? 0x777777 : 0xbbbbbb);
     cairo_set_line_width(cr, 1.35);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
@@ -339,7 +395,14 @@ int panel_action_at(const PanelLayout *layout, double x, double y)
         left += width + FLOAT_GAP;
     }
     if (x >= layout->controls_x + FLOAT_NEXT_WIDTH) return PANEL_SETTINGS;
-    return x >= layout->controls_x && layout->has_next ? PANEL_NEXT : PANEL_NO_ACTION;
+    if (x < layout->controls_x) return PANEL_NO_ACTION;
+    if (layout->browse_next >= 0) return PANEL_BROWSE;
+    return layout->has_next ? PANEL_NEXT : PANEL_NO_ACTION;
+}
+
+void panel_browse(PanelContent *content, const PanelLayout *layout)
+{
+    content->browse_from = layout->browse_next;
 }
 
 #ifdef PANEL_PREVIEW
@@ -352,7 +415,7 @@ int main(int argc, char **argv)
     PanelContent content = {0};
     PanelLayout layout;
     panel_content_update(&content, candidates, count, 0, scale, dark, true);
-    panel_layout(&layout, &content, scale, FLOAT_MAX_WIDTH);
+    panel_layout(&layout, &content, scale, 1280);
     cairo_surface_t *surface = cairo_image_surface_create(
         CAIRO_FORMAT_ARGB32, layout.width * scale, layout.height * scale);
     panel_draw(cairo_image_surface_get_data(surface), &layout,

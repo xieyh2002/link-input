@@ -26,7 +26,8 @@ static PanelContent content;
 static PanelLayout layout;
 static bool has_randr_monitors;
 static guint event_source;
-static int layout_max_width;
+static int layout_max_width, painted_browse_from;
+static int caret_x, caret_y, caret_h;
 static void (*action_handler)(int);
 static int width, height, left, top;
 
@@ -66,7 +67,12 @@ static gboolean dispatch_events(GSource *source, GSourceFunc callback, gpointer 
             event.xbutton.window != window || event.xbutton.button != Button1) continue;
         int action = panel_action_at(&layout, event.xbutton.x / panel_scale,
                                     event.xbutton.y / panel_scale);
-        if (action != PANEL_NO_ACTION) action_handler(action);
+        if (action == PANEL_BROWSE) {
+            panel_browse(&content, &layout);
+            x11_panel_move(caret_x, caret_y, caret_h);
+        } else if (action != PANEL_NO_ACTION) {
+            action_handler(action);
+        }
     }
     return G_SOURCE_CONTINUE;
 }
@@ -229,11 +235,14 @@ void x11_panel_show(int x, int y, int caret_height, const char *const *items, in
                     bool dark, bool has_next)
 {
     if (g_getenv("QINGYIN_NO_COMPAT_PANEL") || !count || !open_panel()) { x11_panel_hide(); return; }
+    caret_x = x;
+    caret_y = y;
+    caret_h = caret_height;
     XRectangle bounds = panel_screen(x, y, link_settings.panel_style == LINK_PANEL_FLOATING &&
                                            selected != PANEL_STATUS);
     int max_width = floor(bounds.width / panel_scale);
     bool changed = panel_content_update(&content, items, count, selected, 1, dark, has_next);
-    if (!changed && layout_max_width == max_width) {
+    if (!changed && layout_max_width == max_width && painted_browse_from == content.browse_from) {
         position_panel(x, y, caret_height, width, height, bounds);
         if (!mapped) {
             XMapRaised(display, window);
@@ -244,6 +253,7 @@ void x11_panel_show(int x, int y, int caret_height, const char *const *items, in
     }
     panel_layout(&layout, &content, panel_scale, max_width);
     layout_max_width = max_width;
+    painted_browse_from = content.browse_from;
     int w = ceil(layout.width * panel_scale), h = ceil(layout.height * panel_scale);
     cairo_surface_t *image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
     unsigned char *pixels = cairo_image_surface_get_data(image);
