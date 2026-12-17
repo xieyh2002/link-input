@@ -1,0 +1,63 @@
+#!/bin/bash
+set -euo pipefail
+
+exec 9>"${XDG_RUNTIME_DIR:?}/link-input-apply.lock"
+flock -w 3 9 || { printf '%s\n' '另一次设置应用仍在进行。' >&2; exit 1; }
+
+prefix=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+entry=io.github.qingyin.LinkInput.KWin.desktop
+selected=$(kreadconfig6 --file kwinrc --group Wayland --key InputMethod)
+desktop="$prefix/share/applications/$entry"
+engine="$prefix/libexec/link-input/qingyin-kwin"
+if [[ ( "$selected" != "$desktop" && "$selected" != "$entry" ) || ! -x "$engine" ]]; then
+    printf '%s\n' '当前 KDE 会话未选用此处安装的 Link 输入法。' >&2
+    exit 1
+fi
+
+engine_pid() {
+    local pid path
+    while read -r pid; do
+        path=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+        if [[ "$path" == "$engine" || "$path" == "$engine (deleted)" ]]; then
+            printf '%s\n' "$pid"
+        fi
+    done < <(pgrep -u "$UID" -x qingyin-kwin || true)
+}
+select_link() {
+    kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod "$selected"
+}
+
+trap select_link EXIT
+kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod --delete
+for ((i=0; i<50; i++)); do
+    if [[ -z $(engine_pid) ]]; then break; fi
+    sleep .1
+done
+if [[ -n $(engine_pid) ]]; then
+    printf '%s\n' 'KWin 中旧的 Link 进程未退出。' >&2
+    exit 1
+fi
+select_link
+trap - EXIT
+
+for ((i=0; i<150; i++)); do
+    pid=$(engine_pid)
+    pid=${pid%%$'\n'*}
+    if [[ -n "$pid" && $(readlink "/proc/$pid/exe" 2>/dev/null) == "$engine" ]]; then
+        sleep .5
+        if kill -0 "$pid" 2>/dev/null; then
+            if systemctl --user is-active --quiet link-xim.service; then
+                if ! systemctl --user restart link-xim.service ||
+                   ! systemctl --user is-active --quiet link-xim.service; then
+                    printf '%s\n' 'KWin 设置已应用，XIM 服务未能重新启动。' >&2
+                    exit 1
+                fi
+            fi
+            printf '%s\n' '设置已应用。'
+            exit 0
+        fi
+    fi
+    sleep .2
+done
+printf '%s\n' 'Link 未能在 KDE 中重新启动。' >&2
+exit 1

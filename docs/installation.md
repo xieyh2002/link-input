@@ -130,3 +130,19 @@ fuzzy=zh/z,en/eng
 - IBus 的 Rime 数据：`${XDG_DATA_HOME:-~/.local/share}/qingyin/rime-ibus`
 
 项目安装保留 `qingyin` 作为内部程序名和引擎 ID。两条路径目前各自保存 Rime 学习数据。自定义 Rime 文件由用户保管；安装不会改写不属于 link 管理的默认 Rime 配置。
+
+## KDE Plasma Wayland
+
+KWin 6 使用独立的原生输入法程序，并通过 XIM 为需要该接口的 XWayland 应用提供兼容路径。两个程序共用 Link 设置和候选栏。源码构建另需 `xcb-imdkit` 和 `xcb-util` 的开发文件，以及上文列出的 X11 开发依赖。运行需要 Plasma 6 的 `kreadconfig6` 和 `kwriteconfig6`。
+
+```sh
+make kde
+make install-kde
+```
+
+`make kde` 生成 `build/qingyin-kwin` 和 `build/qingyin-xim`。`make install-kde` 默认把程序和 KDE 的设置应用脚本放到 `~/.local/libexec/link-input/`，并安装虚拟键盘桌面入口和 `link-xim.service`。可以用 `DESTDIR` 暂存验证。安装目标保留现有配置文件，服务的选择和启用由桌面会话管理。
+
+- 在 Plasma 系统设置的「虚拟键盘」中选择「Link 输入法」。已有同名桌面入口的会话可保留原选择。
+- 启用独立 XIM 时使用 `link-xim.service`。XWayland 客户端须在启动时得到 `XMODIFIERS=@im=link`，并选用其支持的 XIM 输入模块。Qt Wayland 和 GTK Wayland 客户端继续走 KWin 原生输入法。
+- 点 Link 设置的「保存并应用」会让 KWin 重新启动已选中的 Link 输入法，并重新启动正在运行的 XIM 服务。应用失败时设置依然保存在配置文件中。
+- KWin 沿用 `qingyin/rime`，XIM 沿用用户服务所设置的数据目录 `~/.local/share/link-input-x11/qingyin/rime-xim`。已存在的词库、短语文件及符号链接会继续使用。旧配置显式设置 `skin=capsule` 时会选用新版「简约悬浮」，其余旧配置默认使用原有样式。

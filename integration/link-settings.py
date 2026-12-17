@@ -105,7 +105,10 @@ def read_settings(path):
             if key in COLOR_KEYS:
                 values[key] = normalize_color(parser.get(section, key, fallback=default), default)
             elif key in CHOICES:
-                values[key] = normalize_choice(parser.get(section, key, fallback=default), key, default)
+                value = parser.get(section, key, fallback=None)
+                if value is None and key == "panel_style" and parser.get(section, "skin", fallback="") == "capsule":
+                    value = "floating"
+                values[key] = normalize_choice(value, key, default)
             elif key == "japanese":
                 values[key] = normalize_bool(parser.get(section, key, fallback=default), default)
             elif key == "font_size":

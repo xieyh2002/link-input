@@ -42,6 +42,10 @@ void link_settings_load(void)
     link_settings.standard_spacing = !g_strcmp0(spacing, "standard");
     if (panel_style && !g_ascii_strcasecmp(g_strstrip(panel_style), "floating"))
         link_settings.panel_style = LINK_PANEL_FLOATING;
+    if (!panel_style) {
+        g_autofree char *skin = g_key_file_get_string(file, "Appearance", "skin", NULL);
+        if (!g_strcmp0(skin, "capsule")) link_settings.panel_style = LINK_PANEL_FLOATING;
+    }
     g_autoptr(GError) error = NULL;
     gboolean jp = g_key_file_get_boolean(file, "Input", "japanese", &error);
     if (!error) link_settings.japanese = jp;

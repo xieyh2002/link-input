@@ -3,6 +3,7 @@
 #include <glib.h>
 #include <poll.h>
 #include <limits.h>
+#include <math.h>
 #include <linux/input-event-codes.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -14,8 +15,18 @@
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
 #include <rime_api.h>
+#ifdef LINK_KWIN
+#include "input-method-unstable-v1.h"
+#include "fractional-scale-v1.h"
+#include "viewporter.h"
+typedef struct wl_keyboard Grab;
+/* KWin sends this value even with headers predating wl_keyboard's repeated state. */
+enum { KWIN_KEY_REPEATED = 2 };
+#else
 #include "input-method-unstable-v2.h"
 #include "virtual-keyboard-unstable-v1.h"
+typedef struct zwp_input_method_keyboard_grab_v2 Grab;
+#endif
 #include "panel.h"
 #include "emoji.h"
 #include "theme.h"
@@ -61,20 +72,33 @@ struct app {
     PanelContent panel;
     PanelLayout panel_layout;
     bool panel_pending;
+#ifdef LINK_KWIN
+    struct zwp_input_method_v1 *im;
+    struct zwp_input_method_context_v1 *context;
+    struct zwp_input_panel_v1 *input_panel;
+    struct wp_fractional_scale_manager_v1 *fractional_manager;
+    struct wp_viewporter *viewporter;
+    struct wp_viewport *viewport;
+    double fractional_scale;
+#else
     struct zwp_input_method_manager_v2 *manager;
     struct zwp_virtual_keyboard_manager_v1 *vk_manager;
     struct zwp_input_method_v2 *im;
-    struct zwp_input_method_keyboard_grab_v2 *grab;
     struct zwp_input_popup_surface_v2 *popup;
     struct zwp_virtual_keyboard_v1 *vk;
+#endif
+    Grab *grab;
     struct xkb_context *xkb;
     struct xkb_state *keys;
     RimeApi *rime;
     RimeSessionId session;
     InputState input;
-    guint status_timer, panel_wait, panel_reposition;
+    guint status_timer, panel_wait;
+#ifndef LINK_KWIN
+    guint panel_reposition;
     int32_t caret[4];
     bool caret_known;
+#endif
     const char *status;
     uint32_t serial, hint, purpose;
     int scale;
@@ -189,7 +213,9 @@ static void clear_status(struct app *a) {
 static void hide(struct app *a) {
     clear_status(a);
     g_clear_handle_id(&a->panel_wait, g_source_remove);
+#ifndef LINK_KWIN
     g_clear_handle_id(&a->panel_reposition, g_source_remove);
+#endif
     panel_content_clear(&a->panel);
     a->panel_pending = a->pointer_inside = false;
     if (a->panel_frame) {
@@ -208,8 +234,14 @@ static int panel_max_width(const struct app *a) {
         /* Quarter turns swap the mode dimensions. */
         int pixels = (output->transform & 1) ? output->height : output->width;
         if (pixels <= 0) continue;
-        int width = MAX(1, pixels / output->scale);
-        if (output->proxy == a->panel_output) return width;
+        bool current = output->proxy == a->panel_output;
+        double scale = output->scale;
+#ifdef LINK_KWIN
+        bool only_output = !a->panel_output && output == a->outputs && !output->next;
+        if (a->fractional_scale > 0 && (current || only_output)) scale = a->fractional_scale;
+#endif
+        int width = MAX(1, (int)(pixels / scale));
+        if (current) return width;
         fallback = MIN(fallback, width);
     }
     return fallback == INT_MAX ? 1280 : fallback;
@@ -225,7 +257,7 @@ static void draw_panel(struct app *a) {
     if (!has_free_slot) return;
     PanelLayout layout;
     panel_layout(&layout, p, p->scale, panel_max_width(a));
-    int w = layout.width * p->scale, h = layout.height * p->scale;
+    int w = ceil(layout.width * p->scale), h = ceil(layout.height * p->scale);
     struct panel_buffer *slot = NULL;
     for (unsigned i = 0; i < G_N_ELEMENTS(a->panel_buffers); i++) {
         struct panel_buffer *candidate = &a->panel_buffers[i];
@@ -248,7 +280,13 @@ static void draw_panel(struct app *a) {
     a->panel_layout = layout;
     a->panel_frame = wl_surface_frame(a->surface);
     if (a->panel_frame) wl_callback_add_listener(a->panel_frame, &frame_listener, a);
-    wl_surface_set_buffer_scale(a->surface, p->scale);
+#ifdef LINK_KWIN
+    if (a->viewport && a->fractional_scale > 0) {
+        wl_surface_set_buffer_scale(a->surface, 1);
+        wp_viewport_set_destination(a->viewport, layout.width, layout.height);
+    } else
+#endif
+        wl_surface_set_buffer_scale(a->surface, (int)p->scale);
     wl_surface_attach(a->surface, slot->buffer, 0, 0);
     wl_surface_damage_buffer(a->surface, 0, 0, w, h);
     wl_surface_commit(a->surface);
@@ -264,6 +302,13 @@ static gboolean finish_panel_wait(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+static double panel_scale(const struct app *a) {
+#ifdef LINK_KWIN
+    if (a->fractional_scale > 0) return a->fractional_scale;
+#endif
+    return a->scale;
+}
+
 static void paint(struct app *a, const char *const *choices, int count, int selected, bool has_next) {
     if (!count || !a->active) { hide(a); return; }
     if (selected == PANEL_STATUS) {
@@ -272,7 +317,7 @@ static void paint(struct app *a, const char *const *choices, int count, int sele
         /* The client may send its new caret only after it receives the preedit. */
         a->panel_wait = g_timeout_add(24, finish_panel_wait, a);
     }
-    if (panel_content_update(&a->panel, choices, count, selected, a->scale, a->theme.dark, has_next))
+    if (panel_content_update(&a->panel, choices, count, selected, panel_scale(a), a->theme.dark, has_next))
         a->panel_pending = true;
     draw_panel(a);
 }
@@ -323,37 +368,61 @@ static void repaint(gpointer data) {
     }
 }
 
+static void commit_text(struct app *a, const char *text) {
+#ifdef LINK_KWIN
+    zwp_input_method_context_v1_commit_string(a->context, a->serial, text);
+#else
+    zwp_input_method_v2_commit_string(a->im, text);
+#endif
+}
+
+static void send_preedit(struct app *a, const char *text, int cursor) {
+#ifdef LINK_KWIN
+    zwp_input_method_context_v1_preedit_cursor(a->context, cursor);
+    zwp_input_method_context_v1_preedit_string(a->context, a->serial, text, "");
+#else
+    zwp_input_method_v2_set_preedit_string(a->im, text, cursor, cursor);
+#endif
+}
+
+static void flush_input(struct app *a) {
+#ifndef LINK_KWIN
+    zwp_input_method_v2_commit(a->im, a->serial);
+#endif
+}
+
 static void publish(struct app *a) {
     clear_status(a);
     if (a->input.mode == INPUT_JAPANESE) {
         g_autofree char *commit = japanese_take_commit(a->input.jp);
-        if (commit && *commit) zwp_input_method_v2_commit_string(a->im, commit);
+        if (commit && *commit) commit_text(a, commit);
         const char *text = japanese_preedit(a->input.jp);
         int cursor = (int)strlen(text);
-        zwp_input_method_v2_set_preedit_string(a->im, text, cursor, cursor);
+        send_preedit(a, text, cursor);
         paint_japanese(a);
-        zwp_input_method_v2_commit(a->im, a->serial);
+        flush_input(a);
         return;
     }
     RIME_STRUCT(RimeCommit, commit);
     if (a->rime->get_commit(a->session, &commit)) {
-        zwp_input_method_v2_commit_string(a->im, commit.text);
+        commit_text(a, commit.text);
         a->rime->free_commit(&commit);
     }
     RIME_STRUCT(RimeContext, ctx);
     if (a->rime->get_context(a->session, &ctx)) {
         const char *preedit = ctx.composition.preedit ? ctx.composition.preedit : "";
         int cursor = ctx.composition.cursor_pos;
-        zwp_input_method_v2_set_preedit_string(a->im, preedit, cursor, cursor);
+        send_preedit(a, preedit, cursor);
         paint_context(a, &ctx);
         a->rime->free_context(&ctx);
     } else {
-        zwp_input_method_v2_set_preedit_string(a->im, "", 0, 0);
+        send_preedit(a, "", 0);
         hide(a);
     }
-    zwp_input_method_v2_commit(a->im, a->serial);
+    flush_input(a);
 }
 
+#ifndef LINK_KWIN
 static gboolean reposition_panel(gpointer data) {
     struct app *a = data;
     a->panel_reposition = 0;
@@ -369,16 +438,33 @@ static void schedule_panel_reposition(struct app *a) {
     a->panel_reposition = g_timeout_add(120, reposition_panel, a);
 }
 
+#endif
+
+static void update_panel_scale(struct app *a) {
+    if (!a->panel.count || a->panel.scale == panel_scale(a)) return;
+    a->panel.scale = panel_scale(a);
+    a->panel_pending = true;
+    draw_panel(a);
+}
+
+#ifdef LINK_KWIN
+static void preferred_scale(void *data, struct wp_fractional_scale_v1 *scale, uint32_t numerator) {
+    struct app *a = data;
+    if (numerator < 60 || numerator > 960) return;
+    a->fractional_scale = numerator / 120.0;
+    update_panel_scale(a);
+}
+static const struct wp_fractional_scale_v1_listener fractional_listener = {preferred_scale};
+#endif
+
 static void scale_changed(void *data, struct wl_surface *surface, int32_t scale) {
     struct app *a = data;
     if (scale >= 1 && scale <= 8 && scale != a->scale) {
         a->scale = scale;
+#ifndef LINK_KWIN
         schedule_panel_reposition(a);
-        if (a->panel.count > 0) {
-            a->panel.scale = scale;
-            a->panel_pending = true;
-            draw_panel(a);
-        }
+#endif
+        update_panel_scale(a);
     }
 }
 static void redraw_floating_panel(struct app *a) {
@@ -403,7 +489,7 @@ static const struct wl_surface_listener surface_listener = {
     .preferred_buffer_scale = scale_changed, .preferred_buffer_transform = transform_changed,
 };
 
-static void keymap(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
+static void keymap(void *data, Grab *grab,
                    uint32_t format, int32_t fd, uint32_t size) {
     struct app *a = data;
     if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || !size) goto fail;
@@ -418,7 +504,9 @@ static void keymap(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
     if (!state) goto fail;
     xkb_state_unref(a->keys);
     a->keys = state;
+#ifndef LINK_KWIN
     zwp_virtual_keyboard_v1_keymap(a->vk, format, fd, size);
+#endif
     close(fd);
     return;
 fail:
@@ -506,23 +594,50 @@ static void toggle_mode(struct app *a) {
     show_status(a, label);
 }
 
-static void key(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
+static void forward_key(struct app *a, uint32_t serial, uint32_t time, uint32_t code, uint32_t state) {
+#ifdef LINK_KWIN
+    zwp_input_method_context_v1_key(a->context, serial, time, code, state);
+#else
+    zwp_virtual_keyboard_v1_key(a->vk, time, code, state);
+#endif
+}
+
+static void key(void *data, Grab *grab,
                 uint32_t serial, uint32_t time, uint32_t code, uint32_t state) {
     struct app *a = data;
+#ifdef LINK_KWIN
+    if (!a->context || grab != a->grab) return;
+    if (!a->keys) {
+        forward_key(a, serial, time, code, state);
+        return;
+    }
+#else
     if (!a->keys) return;
-    if (code >= KEYS) { zwp_virtual_keyboard_v1_key(a->vk, time, code, state); return; }
+#endif
+    if (code >= KEYS) { forward_key(a, serial, time, code, state); return; }
     if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
         if (a->repeat_code == (int32_t)code) a->repeat_code = -1;
         if (a->tap_shift == (int32_t)code) {
             a->tap_shift = -1;
             if (editable(a)) toggle_mode(a);
         }
-        if (a->forwarded[code]) zwp_virtual_keyboard_v1_key(a->vk, time, code, state);
+        if (a->forwarded[code]) forward_key(a, serial, time, code, state);
         a->forwarded[code] = a->consumed[code] = false;
         return;
     }
-    if (a->forwarded[code]) { zwp_virtual_keyboard_v1_key(a->vk, time, code, state); return; }
-    if (a->consumed[code]) return;
+    if (a->forwarded[code]) { forward_key(a, serial, time, code, state); return; }
+    if (a->consumed[code]) {
+#ifdef LINK_KWIN
+        /* KWin may deliver repeats itself when the focused client supports them. */
+        if (state == KWIN_KEY_REPEATED && a->repeat_code != (int32_t)code &&
+            editable(a) && xkb_state_key_get_one_sym(a->keys, code + 8) == XKB_KEY_BackSpace &&
+            !mod(a, XKB_MOD_NAME_SHIFT) && !mod(a, XKB_MOD_NAME_CTRL) &&
+            !mod(a, XKB_MOD_NAME_ALT) && !mod(a, XKB_MOD_NAME_LOGO) &&
+            input_key(&a->input, a->rime, a->session, XKB_KEY_BackSpace, false))
+            publish(a);
+#endif
+        return;
+    }
 
     xkb_keysym_t sym = xkb_state_key_get_one_sym(a->keys, code + 8);
     bool ctrl = mod(a, XKB_MOD_NAME_CTRL), shift = mod(a, XKB_MOD_NAME_SHIFT);
@@ -557,25 +672,34 @@ static void key(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
         return;
     }
 forward:
-    zwp_virtual_keyboard_v1_key(a->vk, time, code, state);
+    forward_key(a, serial, time, code, state);
     a->forwarded[code] = true;
 }
 
-static void modifiers(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
+static void modifiers(void *data, Grab *grab,
                       uint32_t serial, uint32_t depressed, uint32_t latched,
                       uint32_t locked, uint32_t group) {
     struct app *a = data;
+#ifdef LINK_KWIN
+    if (!a->context || grab != a->grab) return;
+    if (a->keys) xkb_state_update_mask(a->keys, depressed, latched, locked, 0, 0, group);
+    zwp_input_method_context_v1_modifiers(a->context, serial, depressed, latched, locked, group);
+#else
     if (!a->keys) return;
     xkb_state_update_mask(a->keys, depressed, latched, locked, 0, 0, group);
     zwp_virtual_keyboard_v1_modifiers(a->vk, depressed, latched, locked, group);
+#endif
 }
-static void repeat(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
+static void repeat(void *data, Grab *grab,
                    int32_t rate, int32_t delay) {
     struct app *a = data;
     a->repeat_rate = CLAMP(rate, 0, 1000);
     a->repeat_delay = MAX(delay, 0);
     if (!a->repeat_rate) a->repeat_code = -1;
 }
+#ifdef LINK_KWIN
+#include "kwin-input.h"
+#else
 static const struct zwp_input_method_keyboard_grab_v2_listener keyboard_listener = {
     keymap, key, modifiers, repeat
 };
@@ -651,6 +775,7 @@ static void rect(void *data, struct zwp_input_popup_surface_v2 *popup,
     }
 }
 static const struct zwp_input_popup_surface_v2_listener popup_listener = {rect};
+#endif
 
 static void output_geometry(void *data, struct wl_output *output,
                             int32_t x, int32_t y, int32_t physical_w, int32_t physical_h,
@@ -671,7 +796,9 @@ static void output_mode(void *data, struct wl_output *output, uint32_t flags,
 static void output_done(void *data, struct wl_output *output) {
     struct panel_output *info = data;
     redraw_floating_panel(info->app);
+#ifndef LINK_KWIN
     schedule_panel_reposition(info->app);
+#endif
 }
 
 static void output_scale(void *data, struct wl_output *output, int32_t scale) {
@@ -691,8 +818,18 @@ static void global(void *data, struct wl_registry *reg, uint32_t id,
         a->field = wl_registry_bind(reg, id, &iface##_interface, MIN(version, ver))
     BIND(compositor, wl_compositor, 6);
     BIND(shm, wl_shm, 1);
+#ifdef LINK_KWIN
+    BIND(input_panel, zwp_input_panel_v1, 1);
+    BIND(fractional_manager, wp_fractional_scale_manager_v1, 1);
+    BIND(viewporter, wp_viewporter, 1);
+    if (!a->im && !strcmp(interface, zwp_input_method_v1_interface.name)) {
+        a->im = wl_registry_bind(reg, id, &zwp_input_method_v1_interface, 1);
+        zwp_input_method_v1_add_listener(a->im, &im_listener, a);
+    }
+#else
     BIND(manager, zwp_input_method_manager_v2, 1);
     BIND(vk_manager, zwp_virtual_keyboard_manager_v1, 1);
+#endif
 #undef BIND
     bool floating = link_settings.panel_style == LINK_PANEL_FLOATING;
     if (!a->seat && !strcmp(interface, wl_seat_interface.name)) {
@@ -744,6 +881,30 @@ static int engine_check(struct app *a) {
 static int run(struct app *a) {
     a->display = wl_display_connect(NULL);
     if (!a->display) { fprintf(stderr, "无法连接 Wayland\n"); return 1; }
+#ifdef LINK_KWIN
+    a->xkb = xkb_context_new(0);
+    if (!a->xkb) return 1;
+    struct wl_registry *reg = wl_display_get_registry(a->display);
+    wl_registry_add_listener(reg, &registry_listener, a);
+    if (wl_display_roundtrip(a->display) < 0 || !a->im || !a->input_panel ||
+        !a->shm || !a->compositor || wl_compositor_get_version(a->compositor) < 4) {
+        fprintf(stderr, "KWin 没有提供 Link 所需的输入法接口。\n");
+        return 1;
+    }
+    a->surface = wl_compositor_create_surface(a->compositor);
+    wl_surface_add_listener(a->surface, &surface_listener, a);
+    struct zwp_input_panel_surface_v1 *popup =
+        zwp_input_panel_v1_get_input_panel_surface(a->input_panel, a->surface);
+    zwp_input_panel_surface_v1_set_overlay_panel(popup);
+    if (a->fractional_manager && a->viewporter) {
+        a->viewport = wp_viewporter_get_viewport(a->viewporter, a->surface);
+        struct wp_fractional_scale_v1 *scale =
+            wp_fractional_scale_manager_v1_get_fractional_scale(a->fractional_manager, a->surface);
+        wp_fractional_scale_v1_add_listener(scale, &fractional_listener, a);
+    }
+    if (wl_display_roundtrip(a->display) < 0 || a->failed) return 1;
+    fprintf(stderr, "Link 已连接 KWin 原生 Wayland 输入法接口。\n");
+#else
     struct wl_registry *reg = wl_display_get_registry(a->display);
     wl_registry_add_listener(reg, &registry_listener, a);
     if (wl_display_roundtrip(a->display) < 0 || !a->manager || !a->vk_manager ||
@@ -764,6 +925,7 @@ static int run(struct app *a) {
     sync_grab(a);
     if (wl_display_roundtrip(a->display) < 0 || a->unavailable || a->failed) return 1;
     fprintf(stderr, "link输入法已连接 Wayland；单击 Shift 或按 Ctrl+空格循环切换中、英、日。\n");
+#endif
     theme_start(&a->theme, repaint, a);
     GMainContext *context = g_main_context_default();
     g_autoptr(GArray) fds = g_array_new(FALSE, FALSE, sizeof(GPollFD));
@@ -825,7 +987,9 @@ int main(int argc, char **argv) {
     int result = engine_start(&a) ? (check ? engine_check(&a) : run(&a)) : 1;
     clear_status(&a);
     g_clear_handle_id(&a.panel_wait, g_source_remove);
+#ifndef LINK_KWIN
     g_clear_handle_id(&a.panel_reposition, g_source_remove);
+#endif
     theme_stop(&a.theme);
     if (a.input.jp) japanese_free(a.input.jp);
     panel_content_clear(&a.panel);

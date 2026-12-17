@@ -20,8 +20,17 @@ build/%.h: protocol/%.xml | build
 build/%.c: protocol/%.xml | build
 	wayland-scanner private-code $< $@
 
-build/qingyin: main.c panel.c panel.h emoji.h pinyin-phrases.h pinyin-correction.h pinyin-fuzzy.h theme.c theme.h input-mode.h japanese.c japanese.h settings.c settings.h $(HEADERS) $(SOURCES)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ main.c panel.c theme.c japanese.c settings.c $(SOURCES) $(LDLIBS) -ldl
+CORE_SOURCES = panel.c theme.c japanese.c settings.c
+CORE_HEADERS = panel.h theme.h japanese.h settings.h input-mode.h emoji.h pinyin-phrases.h pinyin-correction.h pinyin-fuzzy.h
+
+build/qingyin: main.c $(CORE_SOURCES) $(CORE_HEADERS) $(HEADERS) $(SOURCES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ main.c $(CORE_SOURCES) $(SOURCES) $(LDLIBS) -ldl
+
+KWIN_PROTOCOLS = input-method-unstable-v1 fractional-scale-v1 viewporter
+KWIN_HEADERS = $(KWIN_PROTOCOLS:%=build/%.h)
+KWIN_SOURCES = $(KWIN_PROTOCOLS:%=build/%.c)
+build/qingyin-kwin: main.c kwin-input.h $(CORE_SOURCES) $(CORE_HEADERS) $(KWIN_HEADERS) $(KWIN_SOURCES)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DLINK_KWIN -o $@ main.c $(CORE_SOURCES) $(KWIN_SOURCES) $(LDLIBS) -ldl
 
 clean:
 	rm -rf build
@@ -43,8 +52,16 @@ IBUS_CFLAGS ?= $(shell pkg-config --cflags ibus-1.0)
 IBUS_LIBS ?= $(shell pkg-config --libs ibus-1.0)
 
 X11_PANEL_PKGS = cairo-xlib-xrender x11 xext xrender xrandr
-build/qingyin-ibus: ibus.c x11-panel.c x11-panel.h panel.c panel.h emoji.h pinyin-phrases.h pinyin-correction.h pinyin-fuzzy.h theme.c theme.h input-mode.h japanese.c japanese.h settings.c settings.h | build
-	$(CC) $(CPPFLAGS) $(IBUS_CFLAGS) $(shell pkg-config --cflags $(X11_PANEL_PKGS)) $(CFLAGS) $(LDFLAGS) -o $@ ibus.c x11-panel.c panel.c theme.c japanese.c settings.c $(LDLIBS) -ldl $(IBUS_LIBS) $(shell pkg-config --libs $(X11_PANEL_PKGS))
+build/qingyin-ibus: ibus.c x11-panel.c x11-panel.h $(CORE_SOURCES) $(CORE_HEADERS) | build
+	$(CC) $(CPPFLAGS) $(IBUS_CFLAGS) $(shell pkg-config --cflags $(X11_PANEL_PKGS)) $(CFLAGS) $(LDFLAGS) -o $@ ibus.c x11-panel.c $(CORE_SOURCES) $(LDLIBS) -ldl $(IBUS_LIBS) $(shell pkg-config --libs $(X11_PANEL_PKGS))
+
+XIM_PKGS = $(X11_PANEL_PKGS) xcb-imdkit xcb-util
+build/qingyin-xim: xim.c x11-panel.c x11-panel.h $(CORE_SOURCES) $(CORE_HEADERS) | build
+	$(CC) $(CPPFLAGS) $(shell pkg-config --cflags $(XIM_PKGS)) $(CFLAGS) $(LDFLAGS) -o $@ xim.c x11-panel.c $(CORE_SOURCES) $(LDLIBS) -ldl $(shell pkg-config --libs $(XIM_PKGS))
+
+kde: build/qingyin-kwin build/qingyin-xim
+
+.PHONY: kde
 
 PREFIX ?= $(HOME)/.local
 SYSTEMD_USER_DIR ?= $(HOME)/.config/systemd/user
@@ -67,3 +84,13 @@ install: build/qingyin build/qingyin-ibus install-settings
 	sed -i 's|@BINDIR@|$(PREFIX)/bin|' "$(DESTDIR)$(SYSTEMD_USER_DIR)/qingyin-ibus.service"
 
 .PHONY: install install-settings
+
+install-kde: kde install-settings
+	install -Dm755 build/qingyin-kwin "$(DESTDIR)$(PREFIX)/libexec/link-input/qingyin-kwin"
+	install -Dm755 build/qingyin-xim "$(DESTDIR)$(PREFIX)/libexec/link-input/qingyin-xim"
+	install -Dm755 integration/link-input-apply-kde "$(DESTDIR)$(PREFIX)/libexec/link-input/link-input-apply-kde"
+	install -Dm644 integration/io.github.qingyin.LinkInput.KWin.desktop "$(DESTDIR)$(PREFIX)/share/applications/io.github.qingyin.LinkInput.KWin.desktop"
+	install -Dm644 integration/link-xim.service "$(DESTDIR)$(SYSTEMD_USER_DIR)/link-xim.service"
+	sed -i 's|@LIBEXECDIR@|$(PREFIX)/libexec/link-input|g' "$(DESTDIR)$(PREFIX)/share/applications/io.github.qingyin.LinkInput.KWin.desktop" "$(DESTDIR)$(SYSTEMD_USER_DIR)/link-xim.service"
+
+.PHONY: install-kde

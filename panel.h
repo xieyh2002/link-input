@@ -14,7 +14,8 @@ enum {
 
 typedef struct {
     char *items[LINK_MAX_CANDIDATES];
-    int count, selected, scale, browse_from, browse_origin;
+    int count, selected, browse_from, browse_origin;
+    double scale;
     bool dark, has_next;
 } PanelContent;
 
@@ -27,7 +28,7 @@ typedef struct {
 } PanelLayout;
 
 bool panel_content_update(PanelContent *content, const char *const *items,
-                          int count, int selected, int scale, bool dark, bool has_next);
+                          int count, int selected, double scale, bool dark, bool has_next);
 void panel_content_clear(PanelContent *content);
 
 void panel_layout(PanelLayout *layout, const PanelContent *content, double scale, int max_width);

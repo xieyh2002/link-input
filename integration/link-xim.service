@@ -1,0 +1,14 @@
+[Unit]
+Description=Link 输入法 XIM 服务
+PartOf=plasma-workspace-wayland.target
+After=plasma-kwin_wayland.service
+
+[Service]
+Environment="XDG_DATA_HOME=%h/.local/share/link-input-x11"
+Environment="QINGYIN_XIM_PHRASES=%h/.local/share/qingyin/rime-ibus/custom_phrase.txt"
+ExecStart="@LIBEXECDIR@/qingyin-xim"
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=plasma-workspace-wayland.target

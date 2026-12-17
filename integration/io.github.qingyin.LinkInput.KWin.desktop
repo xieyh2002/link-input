@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Link 输入法
+Exec="@LIBEXECDIR@/qingyin-kwin"
+Type=Application
+X-KDE-Wayland-VirtualKeyboard=true
+Icon=link-input
+NoDisplay=true

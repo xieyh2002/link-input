@@ -15,7 +15,7 @@ enum {
 };
 
 bool panel_content_update(PanelContent *content, const char *const *items,
-                          int count, int selected, int scale, bool dark, bool has_next)
+                          int count, int selected, double scale, bool dark, bool has_next)
 {
     bool choices_changed = content->count != count || content->selected != selected;
     bool changed = content->scale != scale || content->dark != dark ||
