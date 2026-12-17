@@ -72,7 +72,7 @@ struct app {
     RimeApi *rime;
     RimeSessionId session;
     InputState input;
-    guint status_timer, panel_wait;
+    guint status_timer, panel_wait, panel_reposition;
     int32_t caret[4];
     bool caret_known;
     const char *status;
@@ -189,6 +189,7 @@ static void clear_status(struct app *a) {
 static void hide(struct app *a) {
     clear_status(a);
     g_clear_handle_id(&a->panel_wait, g_source_remove);
+    g_clear_handle_id(&a->panel_reposition, g_source_remove);
     panel_content_clear(&a->panel);
     a->panel_pending = a->pointer_inside = false;
     if (a->panel_frame) {
@@ -353,10 +354,26 @@ static void publish(struct app *a) {
     zwp_input_method_v2_commit(a->im, a->serial);
 }
 
+static gboolean reposition_panel(gpointer data) {
+    struct app *a = data;
+    a->panel_reposition = 0;
+    if (a->visible && a->panel_layout.floating) wl_surface_commit(a->surface);
+    return G_SOURCE_REMOVE;
+}
+
+static void schedule_panel_reposition(struct app *a) {
+    if (!a->visible || !a->panel_layout.floating) return;
+    /* niri repositions on popup commits. Repeat the commit after the focused
+     * client has had time to apply its output resize. */
+    g_clear_handle_id(&a->panel_reposition, g_source_remove);
+    a->panel_reposition = g_timeout_add(120, reposition_panel, a);
+}
+
 static void scale_changed(void *data, struct wl_surface *surface, int32_t scale) {
     struct app *a = data;
     if (scale >= 1 && scale <= 8 && scale != a->scale) {
         a->scale = scale;
+        schedule_panel_reposition(a);
         if (a->panel.count > 0) {
             a->panel.scale = scale;
             a->panel_pending = true;
@@ -627,6 +644,7 @@ static void rect(void *data, struct zwp_input_popup_surface_v2 *popup,
     if (a->caret_known && !memcmp(a->caret, next, sizeof next)) return;
     memcpy(a->caret, next, sizeof next);
     a->caret_known = true;
+    if (a->panel_reposition) schedule_panel_reposition(a);
     if (a->panel_wait && h > 0) {
         g_clear_handle_id(&a->panel_wait, g_source_remove);
         draw_panel(a);
@@ -653,6 +671,7 @@ static void output_mode(void *data, struct wl_output *output, uint32_t flags,
 static void output_done(void *data, struct wl_output *output) {
     struct panel_output *info = data;
     redraw_floating_panel(info->app);
+    schedule_panel_reposition(info->app);
 }
 
 static void output_scale(void *data, struct wl_output *output, int32_t scale) {
@@ -806,6 +825,7 @@ int main(int argc, char **argv) {
     int result = engine_start(&a) ? (check ? engine_check(&a) : run(&a)) : 1;
     clear_status(&a);
     g_clear_handle_id(&a.panel_wait, g_source_remove);
+    g_clear_handle_id(&a.panel_reposition, g_source_remove);
     theme_stop(&a.theme);
     if (a.input.jp) japanese_free(a.input.jp);
     panel_content_clear(&a.panel);
