@@ -27,7 +27,10 @@ bool panel_content_update(PanelContent *content, const char *const *items,
         content->items[i] = g_strdup(item);
         choices_changed = true;
     }
-    if (choices_changed) content->browse_from = -1;
+    if (choices_changed || content->has_next != has_next) {
+        content->browse_from = -1;
+        content->browse_origin = 0;
+    }
     content->count = count;
     content->selected = selected;
     content->scale = scale;
@@ -144,9 +147,18 @@ static void floating_size(PangoLayout *text, PangoLayout *numbers, const PanelCo
         minimum_total = total;
     }
 
-    /* A click moves the visible range without changing the engine's current candidate. */
-    if (minimum_total > budget && content->browse_from >= 0) {
+    int limit = content->count;
+    bool browsing = minimum_total > budget && content->browse_from >= 0;
+    if (browsing) {
         preferred = CLAMP(content->browse_from, 0, end - 1);
+        /* On returning to the head, stop before the first range already seen. */
+        if (preferred < content->browse_origin) limit = content->browse_origin;
+        while (end > limit) {
+            int i = --end;
+            total -= layout->item_widths[i];
+            minimum_total -= minimum[i];
+            layout->item_widths[i] = 0;
+        }
         for (; first < preferred; first++) {
             total -= layout->item_widths[first];
             minimum_total -= minimum[first];
@@ -161,9 +173,15 @@ static void floating_size(PangoLayout *text, PangoLayout *numbers, const PanelCo
         layout->item_widths[i] = 0;
     }
 
-    if (end < content->count) layout->browse_next = end;
-    else if (first > 0 && (!content->has_next || content->browse_from < 0))
+    int origin = browsing ? content->browse_origin : first;
+    layout->browse_origin = origin;
+    if (end < limit) {
+        layout->browse_next = end;
+    } else if (limit < content->count) {
+        if (!content->has_next) layout->browse_next = origin;
+    } else if (origin > 0 || (first > 0 && !content->has_next)) {
         layout->browse_next = 0;
+    }
 
     int excess = MAX(0, total - budget);
     int shrinkable = total - minimum_total;
@@ -403,6 +421,7 @@ int panel_action_at(const PanelLayout *layout, double x, double y)
 void panel_browse(PanelContent *content, const PanelLayout *layout)
 {
     content->browse_from = layout->browse_next;
+    content->browse_origin = layout->browse_origin;
 }
 
 #ifdef PANEL_PREVIEW

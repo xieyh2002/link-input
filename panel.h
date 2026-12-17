@@ -14,14 +14,14 @@ enum {
 
 typedef struct {
     char *items[LINK_MAX_CANDIDATES];
-    int count, selected, scale, browse_from;
+    int count, selected, scale, browse_from, browse_origin;
     bool dark, has_next;
 } PanelContent;
 
 typedef struct {
     int width, height;
     int item_widths[LINK_MAX_CANDIDATES];
-    int number_width, item_padding, controls_x, browse_next;
+    int number_width, item_padding, controls_x, browse_next, browse_origin;
     int clipped_prefix_bytes;
     bool floating, has_next;
 } PanelLayout;
