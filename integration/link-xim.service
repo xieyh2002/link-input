@@ -4,8 +4,7 @@ PartOf=plasma-workspace-wayland.target
 After=plasma-kwin_wayland.service
 
 [Service]
-Environment="XDG_DATA_HOME=%h/.local/share/link-input-x11"
-Environment="QINGYIN_XIM_PHRASES=%h/.local/share/qingyin/rime-ibus/custom_phrase.txt"
+Environment="QINGYIN_XIM_DATA_DIR=%h/.local/share/link-input-x11/qingyin/rime-xim"
 ExecStart="@LIBEXECDIR@/qingyin-xim"
 Restart=on-failure
 RestartSec=2

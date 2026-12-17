@@ -145,4 +145,4 @@ make install-kde
 - 在 Plasma 系统设置的「虚拟键盘」中选择「Link 输入法」。已有同名桌面入口的会话可保留原选择。
 - 启用独立 XIM 时使用 `link-xim.service`。XWayland 客户端须在启动时得到 `XMODIFIERS=@im=link`，并选用其支持的 XIM 输入模块。Qt Wayland 和 GTK Wayland 客户端继续走 KWin 原生输入法。
 - 点 Link 设置的「保存并应用」会让 KWin 重新启动已选中的 Link 输入法，并重新启动正在运行的 XIM 服务。应用失败时设置依然保存在配置文件中。
-- KWin 沿用 `qingyin/rime`，XIM 沿用用户服务所设置的数据目录 `~/.local/share/link-input-x11/qingyin/rime-xim`。已存在的词库、短语文件及符号链接会继续使用。旧配置显式设置 `skin=capsule` 时会选用新版「简约悬浮」，其余旧配置默认使用原有样式。
+- KWin 沿用 `qingyin/rime`，XIM 通过用户服务的 `QINGYIN_XIM_DATA_DIR` 沿用 `~/.local/share/link-input-x11/qingyin/rime-xim`，设置入口和共享短语遵循会话的 `XDG_DATA_HOME`。已存在的词库、短语文件及符号链接会继续使用。旧配置显式设置 `skin=capsule` 时会选用新版「简约悬浮」，其余旧配置默认使用原有样式。

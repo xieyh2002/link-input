@@ -315,10 +315,22 @@ int main(void)
 {
     setlocale(LC_ALL, "");
     link_settings_load();
-    g_autofree char *data = g_build_filename(g_get_user_data_dir(), "qingyin", "rime-xim", NULL);
+    const char *data_dir = g_getenv("QINGYIN_XIM_DATA_DIR");
+    if (data_dir && !g_path_is_absolute(data_dir)) {
+        g_printerr("QINGYIN_XIM_DATA_DIR 必须是绝对路径。\n");
+        return 1;
+    }
+    const char *desktop_data = g_get_user_data_dir();
+    g_autofree char *data = data_dir ? g_strdup(data_dir)
+                                    : g_build_filename(desktop_data, "qingyin", "rime-xim", NULL);
     if (g_mkdir_with_parents(data, 0700) < 0) return 1;
     const char *phrases = g_getenv("QINGYIN_XIM_PHRASES");
-    if (phrases && g_path_is_absolute(phrases)) {
+    g_autofree char *shared_phrases = NULL;
+    if (!phrases) {
+        shared_phrases = g_build_filename(desktop_data, "qingyin", "rime-ibus", "custom_phrase.txt", NULL);
+        phrases = shared_phrases;
+    }
+    if (g_path_is_absolute(phrases)) {
         g_autofree char *path = g_build_filename(data, "custom_phrase.txt", NULL);
         if (symlink(phrases, path) < 0 && errno != EEXIST)
             g_warning("无法连接 XIM 自定义短语：%s", g_strerror(errno));
