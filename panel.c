@@ -8,7 +8,7 @@
 enum {
     MARGIN = 2, ITEM_HEIGHT = 31, ITEM_GAP = 2,
     NUMBER_GAP = 3,
-    FLOAT_SHADOW = 6, FLOAT_INSET = 4, FLOAT_GAP = 2,
+    FLOAT_SHADOW = 6, FLOAT_RADIUS = 9, FLOAT_INSET = 4, FLOAT_GAP = 2,
     FLOAT_INNER = FLOAT_SHADOW + FLOAT_INSET,
     FLOAT_NEXT_WIDTH = 31, FLOAT_SETTINGS_WIDTH = 32,
     FLOAT_CONTROLS_WIDTH = FLOAT_NEXT_WIDTH + FLOAT_SETTINGS_WIDTH,
@@ -313,11 +313,11 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
     int w = layout->width - 2 * FLOAT_SHADOW, h = layout->height - 2 * FLOAT_SHADOW;
     for (int spread = FLOAT_SHADOW - 1; spread >= 1; spread--) {
         rounded(cr, FLOAT_SHADOW - spread, FLOAT_SHADOW + 1 - spread,
-                w + 2 * spread, h + 2 * spread, 12 + spread);
+                w + 2 * spread, h + 2 * spread, FLOAT_RADIUS + spread);
         cairo_set_source_rgba(cr, 0, 0, 0, 0.021);
         cairo_fill(cr);
     }
-    rounded(cr, FLOAT_SHADOW, FLOAT_SHADOW, w, h, 12);
+    rounded(cr, FLOAT_SHADOW, FLOAT_SHADOW, w, h, FLOAT_RADIUS);
     link_color(cr, 0xffffff);
     cairo_fill(cr);
 
@@ -333,7 +333,7 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
         if (!item_width) continue;
         bool selected = i == content->selected;
         if (selected) {
-            rounded(cr, x, FLOAT_INNER, item_width, row_height, MIN(8, item_width / 2.0));
+            rounded(cr, x, FLOAT_INNER, item_width, row_height, MIN(6, item_width / 2.0));
             link_color(cr, 0x2461eb);
             cairo_fill(cr);
         }
