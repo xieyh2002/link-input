@@ -8,7 +8,7 @@
 enum {
     MARGIN = 2, ITEM_HEIGHT = 31, ITEM_GAP = 2,
     NUMBER_GAP = 3,
-    FLOAT_SHADOW = 6, FLOAT_INSET = 3, FLOAT_GAP = 2,
+    FLOAT_SHADOW = 6, FLOAT_INSET = 4, FLOAT_GAP = 2,
     FLOAT_INNER = FLOAT_SHADOW + FLOAT_INSET,
     FLOAT_NEXT_WIDTH = 31, FLOAT_SETTINGS_WIDTH = 32,
     FLOAT_CONTROLS_WIDTH = FLOAT_NEXT_WIDTH + FLOAT_SETTINGS_WIDTH,
@@ -120,7 +120,7 @@ static int minimum_text_width(PangoLayout *layout, const char *text, int graphem
 static void floating_size(PangoLayout *text, PangoLayout *numbers, const PanelContent *content,
                           int max_width, PanelLayout *layout)
 {
-    layout->height = MAX(28, item_height() - 2) + 2 * FLOAT_INNER;
+    layout->height = MAX(26, item_height() - 4) + 2 * FLOAT_INNER;
     layout->item_padding = link_settings.standard_spacing ? 7 : 5;
     layout->number_width = measure(numbers, "9");
     int item_overhead = 2 * layout->item_padding + layout->number_width + NUMBER_GAP + FLOAT_GAP;
@@ -292,6 +292,22 @@ static void classic_draw(cairo_t *cr, const PanelLayout *geometry, const PanelCo
     cairo_stroke(cr);
 }
 
+/* Keep one baseline per font size, even when emoji change the line metrics. */
+static double centered_baseline(PangoLayout *layout, const char *sample, double center_y)
+{
+    PangoRectangle ink;
+    pango_layout_set_text(layout, sample, -1);
+    pango_layout_get_extents(layout, &ink, NULL);
+    return center_y + (pango_layout_get_baseline(layout) - ink.y - ink.height / 2.0) / PANGO_SCALE;
+}
+
+static void floating_label(cairo_t *cr, PangoLayout *layout, const char *text, int x, double baseline)
+{
+    pango_layout_set_text(layout, text, -1);
+    cairo_move_to(cr, x, baseline - (double)pango_layout_get_baseline(layout) / PANGO_SCALE);
+    pango_cairo_show_layout(cr, layout);
+}
+
 static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelContent *content)
 {
     int w = layout->width - 2 * FLOAT_SHADOW, h = layout->height - 2 * FLOAT_SHADOW;
@@ -307,6 +323,9 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
 
     g_autoptr(PangoLayout) text = new_layout(cr, link_settings.font_size);
     g_autoptr(PangoLayout) numbers = new_layout(cr, number_font_size());
+    double center_y = layout->height / 2.0;
+    double text_baseline = centered_baseline(text, "中", center_y);
+    double number_baseline = centered_baseline(numbers, "0123456789", center_y);
     pango_layout_set_ellipsize(text, PANGO_ELLIPSIZE_END);
     int x = FLOAT_INNER, row_height = layout->height - 2 * FLOAT_INNER;
     for (int i = 0; i < content->count; i++) {
@@ -324,7 +343,7 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
         cairo_rectangle(cr, x, FLOAT_INNER, item_width, row_height);
         cairo_clip(cr);
         link_color(cr, selected ? 0xffffff : 0x8a8a8a);
-        label(cr, numbers, number, text_x, FLOAT_INNER, row_height);
+        floating_label(cr, numbers, number, text_x, number_baseline);
         text_x += layout->number_width + NUMBER_GAP;
         int text_width = x + item_width - layout->item_padding - text_x;
         if (text_width > 0) {
@@ -332,13 +351,12 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
             link_color(cr, selected ? 0xffffff : 0x333333);
             g_autofree char *prefix = layout->clipped_prefix_bytes
                 ? g_strndup(content->items[i], layout->clipped_prefix_bytes) : NULL;
-            label(cr, text, prefix ? prefix : content->items[i], text_x, FLOAT_INNER, row_height);
+            floating_label(cr, text, prefix ? prefix : content->items[i], text_x, text_baseline);
         }
         cairo_restore(cr);
         x += item_width + FLOAT_GAP;
     }
 
-    double center_y = layout->height / 2.0;
     double arrow_x = layout->controls_x + FLOAT_NEXT_WIDTH / 2.0;
     link_color(cr, layout->has_next || layout->browse_next >= 0 ? 0x777777 : 0xbbbbbb);
     cairo_set_line_width(cr, 1.35);
