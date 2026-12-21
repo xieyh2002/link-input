@@ -11,8 +11,8 @@ fi
 exec 9>"${XDG_RUNTIME_DIR:?}/link-input-apply.lock"
 flock -w 3 9 || { printf '%s\n' '另一次设置应用仍在进行。' >&2; exit 1; }
 prefix=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-native="$prefix/bin/qingyin"
-systemctl --user restart qingyin-ibus.service
+native="$prefix/bin/linkinput"
+systemctl --user restart linkinput-ibus.service
 while read -r pid; do
     case "$(readlink "/proc/$pid/exe" 2>/dev/null)" in
         "$native"|"$native (deleted)") ;;
@@ -23,16 +23,16 @@ while read -r pid; do
         if ! kill -0 "$pid" 2>/dev/null; then break; fi
         sleep .05
     done
-done < <(pgrep -u "$UID" -x qingyin || true)
+done < <(pgrep -u "$UID" -x linkinput || true)
 started_at=$(date '+%Y-%m-%d %H:%M:%S.%6N')
-niri msg action spawn -- /usr/bin/systemd-cat -t qingyin-wayland "$native"
+niri msg action spawn -- /usr/bin/systemd-cat -t linkinput-wayland "$native"
 attempts=200
-if [[ -f ${XDG_DATA_HOME:-$HOME/.local/share}/qingyin/rime/link_ice.dict.yaml ]]; then
+if [[ -f ${XDG_DATA_HOME:-$HOME/.local/share}/linkinput/rime/link_ice.dict.yaml ]]; then
     attempts=600
 fi
 for ((i=0; i<attempts; i++)); do
-    if [[ "$(ibus engine 2>/dev/null || true)" == qingyin ]] &&
-       journalctl --user -t qingyin-wayland --since "$started_at" -o cat --no-pager |
+    if [[ "$(ibus engine 2>/dev/null || true)" == linkinput ]] &&
+       journalctl --user -t linkinput-wayland --since "$started_at" -o cat --no-pager |
            grep -F 'link输入法已连接 Wayland' >/dev/null; then
         printf '%s\n' '设置已应用。'
         exit 0

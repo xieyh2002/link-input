@@ -5,10 +5,10 @@ exec 9>"${XDG_RUNTIME_DIR:?}/link-input-apply.lock"
 flock -w 3 9 || { printf '%s\n' '另一次设置应用仍在进行。' >&2; exit 1; }
 
 prefix=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-entry=io.github.qingyin.LinkInput.KWin.desktop
+entry=io.github.linkinput.LinkInput.KWin.desktop
 selected=$(kreadconfig6 --file kwinrc --group Wayland --key InputMethod)
 desktop="$prefix/share/applications/$entry"
-engine="$prefix/libexec/link-input/qingyin-kwin"
+engine="$prefix/libexec/link-input/linkinput-kwin"
 if [[ ( "$selected" != "$desktop" && "$selected" != "$entry" ) || ! -x "$engine" ]]; then
     printf '%s\n' '当前 KDE 会话未选用此处安装的 Link 输入法。' >&2
     exit 1
@@ -21,7 +21,7 @@ engine_pid() {
         if [[ "$path" == "$engine" || "$path" == "$engine (deleted)" ]]; then
             printf '%s\n' "$pid"
         fi
-    done < <(pgrep -u "$UID" -x qingyin-kwin || true)
+    done < <(pgrep -u "$UID" -x linkinput-kwin || true)
 }
 select_link() {
     kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod "$selected"

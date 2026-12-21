@@ -5,6 +5,6 @@ After=niri.service
 
 [Service]
 Type=simple
-ExecStart="@BINDIR@/qingyin-start-ibus"
+ExecStart="@BINDIR@/linkinput-start-ibus"
 Restart=on-failure
 RestartSec=2s

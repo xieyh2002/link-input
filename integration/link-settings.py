@@ -537,7 +537,7 @@ class SettingsWindow(Gtk.ApplicationWindow):
 
 class SettingsApp(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="io.github.qingyin.LinkSettings")
+        super().__init__(application_id="io.github.linkinput.LinkSettings")
 
     def do_activate(self):
         window = self.get_active_window() or SettingsWindow(self)
@@ -546,7 +546,7 @@ class SettingsApp(Gtk.Application):
 
 CONFIG_PATH = config_path()
 PINYIN_PATH = CONFIG_PATH.with_name("pinyin.ini")
-DATA_PATH = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "qingyin"
+DATA_PATH = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "linkinput"
 PHRASE_PATHS = tuple(DATA_PATH / mode / "custom_phrase.txt" for mode in ("rime", "rime-ibus"))
 
 

@@ -31,7 +31,7 @@ Package: link-input
 Architecture: any
 Description: Link input method for niri
 CONTROL
-libs=$(cd "$work"; dpkg-shlibdeps -O -e"$stage/usr/bin/qingyin" -e"$stage/usr/bin/qingyin-ibus")
+libs=$(cd "$work"; dpkg-shlibdeps -O -e"$stage/usr/bin/linkinput" -e"$stage/usr/bin/linkinput-ibus")
 libs=${libs#shlibs:Depends=}
 
 cat > "$stage/DEBIAN/control" <<CONTROL

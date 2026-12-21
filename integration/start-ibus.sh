@@ -2,7 +2,7 @@
 set -eu
 if [[ ":${XDG_CURRENT_DESKTOP:-}:" != *:niri:* || -z "${WAYLAND_DISPLAY:-}" ]]; then exit 0; fi
 runtime=${XDG_RUNTIME_DIR:?}
-exec 9>"$runtime/qingyin-ibus.lock"
+exec 9>"$runtime/linkinput-ibus.lock"
 flock -n 9 || exit 0
 engine_pid=
 daemon_pid=
@@ -22,12 +22,12 @@ if ! ibus list-engine >/dev/null 2>&1; then
     done
 fi
 bin_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-"$bin_dir/qingyin-ibus" 9>&- &
+"$bin_dir/linkinput-ibus" 9>&- &
 engine_pid=$!
 for ((i=0; i<600; i++)); do
     kill -0 "$engine_pid" 2>/dev/null || exit 1
-    if [[ $(ibus engine 2>/dev/null || true) == qingyin ]] ||
-       ibus engine qingyin >/dev/null 2>&1; then
+    if [[ $(ibus engine 2>/dev/null || true) == linkinput ]] ||
+       ibus engine linkinput >/dev/null 2>&1; then
         systemctl --user set-environment QT_IM_MODULE=ibus XMODIFIERS=@im=ibus
         wait "$engine_pid" || true
         exit 1

@@ -4,8 +4,8 @@ PartOf=plasma-workspace-wayland.target
 After=plasma-kwin_wayland.service
 
 [Service]
-Environment="QINGYIN_XIM_DATA_DIR=%h/.local/share/link-input-x11/qingyin/rime-xim"
-ExecStart="@LIBEXECDIR@/qingyin-xim"
+Environment="LINKINPUT_XIM_DATA_DIR=%h/.local/share/link-input-x11/linkinput/rime-xim"
+ExecStart="@LIBEXECDIR@/linkinput-xim"
 Restart=on-failure
 RestartSec=2
 

@@ -42,7 +42,7 @@ compatibility for Qt and XWayland.
 
 %build
 %set_build_flags
-%make_build all build/qingyin-ibus
+%make_build all build/linkinput-ibus
 
 %install
 %make_install PREFIX=%{_prefix} SYSTEMD_USER_DIR=%{_userunitdir} SETTINGS_COMMAND=link-input
@@ -51,10 +51,10 @@ compatibility for Qt and XWayland.
 %doc README.md THIRD_PARTY.md
 %license protocol/input-method-unstable-v2.xml protocol/virtual-keyboard-unstable-v1.xml
 %{_bindir}/link-input
-%{_bindir}/qingyin
-%{_bindir}/qingyin-ibus
-%{_bindir}/qingyin-start-ibus
-%{_userunitdir}/qingyin-ibus.service
+%{_bindir}/linkinput
+%{_bindir}/linkinput-ibus
+%{_bindir}/linkinput-start-ibus
+%{_userunitdir}/linkinput-ibus.service
 %{_prefix}/libexec/link-input/
-%{_datadir}/applications/io.github.qingyin.LinkSettings.desktop
+%{_datadir}/applications/io.github.linkinput.LinkSettings.desktop
 %{_datadir}/icons/hicolor/scalable/apps/link-input.svg

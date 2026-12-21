@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-root=${XDG_DATA_HOME:-$HOME/.local/share}/qingyin
+root=${XDG_DATA_HOME:-$HOME/.local/share}/linkinput
 assets="$root/link-rime-ice"
 snapshot=99662ba01e3affa6a0f009174ca530b887bac3b6
 paths=("$root/rime" "$root/rime-ibus")
