@@ -111,9 +111,9 @@ struct app {
 };
 
 static bool engine_start(struct app *a) {
-    const char *shared = getenv("QINGYIN_RIME_DATA");
+    const char *shared = getenv("LINKINPUT_RIME_DATA");
     const char *schema = input_full_schema();
-    g_autofree char *path = g_build_filename(g_get_user_data_dir(), "qingyin", "rime", NULL);
+    g_autofree char *path = g_build_filename(g_get_user_data_dir(), "linkinput", "rime", NULL);
     if (g_mkdir_with_parents(path, 0700) < 0) {
         perror("Rime 数据目录");
         return false;
@@ -136,7 +136,7 @@ static bool engine_start(struct app *a) {
 
     a->rime = rime_get_api();
     RIME_STRUCT(RimeTraits, traits);
-    traits.app_name = "rime.qingyin";
+    traits.app_name = "rime.linkinput";
     traits.shared_data_dir = shared ? shared : "/usr/share/rime-data";
     traits.user_data_dir = path;
     traits.min_log_level = 2;
@@ -175,7 +175,7 @@ static bool prepare_buffer(struct app *a, struct panel_buffer *slot, int w, int 
     if (bytes > slot->capacity) {
         int capacity = 4096;
         while (capacity < bytes) capacity *= 2;
-        int fd = memfd_create("qingyin-panel", MFD_CLOEXEC);
+        int fd = memfd_create("linkinput-panel", MFD_CLOEXEC);
         if (fd < 0) return false;
         if (ftruncate(fd, capacity) < 0) { close(fd); return false; }
         unsigned char *pixels = mmap(NULL, capacity, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);

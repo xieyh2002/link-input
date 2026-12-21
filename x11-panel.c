@@ -234,7 +234,7 @@ void x11_panel_move(int x, int y, int caret_height)
 void x11_panel_show(int x, int y, int caret_height, const char *const *items, int count, int selected,
                     bool dark, bool has_next)
 {
-    if (g_getenv("QINGYIN_NO_COMPAT_PANEL") || !count || !open_panel()) { x11_panel_hide(); return; }
+    if (g_getenv("LINKINPUT_NO_COMPAT_PANEL") || !count || !open_panel()) { x11_panel_hide(); return; }
     caret_x = x;
     caret_y = y;
     caret_h = caret_height;

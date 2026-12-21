@@ -1,5 +1,5 @@
-#ifndef QINGYIN_PINYIN_CORRECTION_H
-#define QINGYIN_PINYIN_CORRECTION_H
+#ifndef LINKINPUT_PINYIN_CORRECTION_H
+#define LINKINPUT_PINYIN_CORRECTION_H
 #include <glib.h>
 
 static inline void pinyin_append_correction(GString *algebra, gboolean enabled)

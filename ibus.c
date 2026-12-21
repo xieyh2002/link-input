@@ -8,7 +8,7 @@
 #include "input-mode.h"
 
 #define PAGE_SIZE LINK_MAX_CANDIDATES
-#define ENGINE_NAME "qingyin"
+#define ENGINE_NAME "linkinput"
 
 typedef struct {
     IBusEngine parent;
@@ -17,15 +17,15 @@ typedef struct {
     InputState input;
     gchar *context_id;
     gboolean sensitive;
-} QingyinEngine;
-typedef IBusEngineClass QingyinEngineClass;
+} LinkInputEngine;
+typedef IBusEngineClass LinkInputEngineClass;
 
 static RimeApi *rime;
 static const char *schema;
-G_DEFINE_TYPE(QingyinEngine, qingyin_engine, IBUS_TYPE_ENGINE)
+G_DEFINE_TYPE(LinkInputEngine, linkinput_engine, IBUS_TYPE_ENGINE)
 
 static Theme theme;
-static QingyinEngine *visible_engine;
+static LinkInputEngine *visible_engine;
 static guint status_timer;
 static const char *status_label;
 
@@ -50,7 +50,7 @@ static gboolean expire_status(gpointer unused)
     return G_SOURCE_REMOVE;
 }
 
-static void paint_status(QingyinEngine *e)
+static void paint_status(LinkInputEngine *e)
 {
     IBusEngine *engine = IBUS_ENGINE(e);
     const char *items[] = {status_label};
@@ -58,7 +58,7 @@ static void paint_status(QingyinEngine *e)
                    engine->cursor_area.height, items, 1, PANEL_STATUS, theme.dark, false);
 }
 
-static void show_status(QingyinEngine *e, const char *label)
+static void show_status(LinkInputEngine *e, const char *label)
 {
     clear_status();
     if (!label) return;
@@ -68,7 +68,7 @@ static void show_status(QingyinEngine *e, const char *label)
     status_timer = g_timeout_add(850, expire_status, NULL);
 }
 
-static void paint_context(QingyinEngine *e, const RimeContext *ctx)
+static void paint_context(LinkInputEngine *e, const RimeContext *ctx)
 {
     IBusEngine *engine = IBUS_ENGINE(e);
     int count = MIN(ctx->menu.num_candidates, link_settings.candidates);
@@ -80,7 +80,7 @@ static void paint_context(QingyinEngine *e, const RimeContext *ctx)
     visible_engine = count > 0 ? e : NULL;
 }
 
-static void paint_japanese(QingyinEngine *e)
+static void paint_japanese(LinkInputEngine *e)
 {
     IBusEngine *engine = IBUS_ENGINE(e);
     const char *choices[PAGE_SIZE] = {0};
@@ -93,7 +93,7 @@ static void paint_japanese(QingyinEngine *e)
 
 static void repaint(gpointer unused)
 {
-    QingyinEngine *e = visible_engine;
+    LinkInputEngine *e = visible_engine;
     if (!e) return;
     if (status_label) { paint_status(e); return; }
     if (e->input.mode == INPUT_JAPANESE) { paint_japanese(e); return; }
@@ -104,7 +104,7 @@ static void repaint(gpointer unused)
     }
 }
 
-static void publish(QingyinEngine *e)
+static void publish(LinkInputEngine *e)
 {
     clear_status();
     IBusEngine *engine = IBUS_ENGINE(e);
@@ -140,21 +140,21 @@ static void publish(QingyinEngine *e)
 
 static void panel_clicked(int action)
 {
-    QingyinEngine *e = visible_engine;
+    LinkInputEngine *e = visible_engine;
     if (e && !e->sensitive && e->session && input_panel_action(&e->input, rime, e->session, action))
         publish(e);
 }
 
 static void reset(IBusEngine *engine)
 {
-    QingyinEngine *e = (QingyinEngine *)engine;
+    LinkInputEngine *e = (LinkInputEngine *)engine;
     e->shift_key = 0;
     e->swallowed_shortcut = 0;
     input_clear(&e->input, rime, e->session);
     hide_panel();
 }
 
-static void toggle(QingyinEngine *e)
+static void toggle(LinkInputEngine *e)
 {
     const char *label = input_cycle(&e->input, rime, e->session);
     if (!label) return;
@@ -164,7 +164,7 @@ static void toggle(QingyinEngine *e)
 
 static gboolean process(IBusEngine *engine, guint keyval, guint keycode, guint state)
 {
-    QingyinEngine *e = (QingyinEngine *)engine;
+    LinkInputEngine *e = (LinkInputEngine *)engine;
     if (!e->session || e->sensitive) return FALSE;
     gboolean is_shift = keyval == IBUS_Shift_L || keyval == IBUS_Shift_R;
     guint shortcuts = state & (IBUS_CONTROL_MASK | IBUS_MOD1_MASK | IBUS_SUPER_MASK | IBUS_META_MASK);
@@ -200,7 +200,7 @@ static gboolean process(IBusEngine *engine, guint keyval, guint keycode, guint s
 
 static void content_type(IBusEngine *engine, guint purpose, guint hints)
 {
-    QingyinEngine *e = (QingyinEngine *)engine;
+    LinkInputEngine *e = (LinkInputEngine *)engine;
     e->sensitive = purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN ||
                    (hints & IBUS_INPUT_HINT_PRIVATE);
     if (e->sensitive) reset(engine);
@@ -208,12 +208,12 @@ static void content_type(IBusEngine *engine, guint purpose, guint hints)
 
 static void cursor_location(IBusEngine *engine, gint x, gint y, gint w, gint h)
 {
-    if (visible_engine == (QingyinEngine *)engine) x11_panel_move(x, y, h);
+    if (visible_engine == (LinkInputEngine *)engine) x11_panel_move(x, y, h);
 }
 
 static void candidate_clicked(IBusEngine *engine, guint index, guint button, guint state)
 {
-    QingyinEngine *e = (QingyinEngine *)engine;
+    LinkInputEngine *e = (LinkInputEngine *)engine;
     if (e->session && !e->sensitive && !e->input.english && e->input.mode != INPUT_JAPANESE && index < (guint)link_settings.candidates && button == 1 &&
         rime->select_candidate_on_current_page(e->session, index))
         publish(e);
@@ -221,7 +221,7 @@ static void candidate_clicked(IBusEngine *engine, guint index, guint button, gui
 
 static void focus_in_id(IBusEngine *engine, const gchar *id, const gchar *client)
 {
-    QingyinEngine *e = (QingyinEngine *)engine;
+    LinkInputEngine *e = (LinkInputEngine *)engine;
     if (g_strcmp0(client, "fake") == 0) return;
     if (g_strcmp0(e->context_id, id) != 0) {
         input_clear(&e->input, rime, e->session);
@@ -233,23 +233,23 @@ static void focus_in_id(IBusEngine *engine, const gchar *id, const gchar *client
 
 static void focus_out_id(IBusEngine *engine, const gchar *id)
 {
-    QingyinEngine *e = (QingyinEngine *)engine;
+    LinkInputEngine *e = (LinkInputEngine *)engine;
     if (g_strcmp0(e->context_id, id) != 0) return;
     reset(engine);
 }
 
 static void destroy(IBusObject *object)
 {
-    QingyinEngine *e = (QingyinEngine *)object;
+    LinkInputEngine *e = (LinkInputEngine *)object;
     if (visible_engine == e) hide_panel();
     if (e->input.jp) japanese_free(e->input.jp);
     if (e->session) rime->destroy_session(e->session);
     e->session = 0;
     g_clear_pointer(&e->context_id, g_free);
-    IBUS_OBJECT_CLASS(qingyin_engine_parent_class)->destroy(object);
+    IBUS_OBJECT_CLASS(linkinput_engine_parent_class)->destroy(object);
 }
 
-static void qingyin_engine_class_init(QingyinEngineClass *klass)
+static void linkinput_engine_class_init(LinkInputEngineClass *klass)
 {
     klass->process_key_event = process;
     klass->reset = reset;
@@ -261,7 +261,7 @@ static void qingyin_engine_class_init(QingyinEngineClass *klass)
     IBUS_OBJECT_CLASS(klass)->destroy = destroy;
 }
 
-static void qingyin_engine_init(QingyinEngine *e)
+static void linkinput_engine_init(LinkInputEngine *e)
 {
     e->session = rime->create_session();
     if (e->session && !input_select_rime(rime, e->session, schema)) {
@@ -272,21 +272,21 @@ static void qingyin_engine_init(QingyinEngine *e)
     if (e->session) input_apply_initial(&e->input, rime, e->session);
 }
 
-typedef IBusFactory QingyinFactory;
-typedef IBusFactoryClass QingyinFactoryClass;
-G_DEFINE_TYPE(QingyinFactory, qingyin_factory, IBUS_TYPE_FACTORY)
+typedef IBusFactory LinkInputFactory;
+typedef IBusFactoryClass LinkInputFactoryClass;
+G_DEFINE_TYPE(LinkInputFactory, linkinput_factory, IBUS_TYPE_FACTORY)
 
 static IBusEngine *create_engine(IBusFactory *factory, const gchar *name)
 {
     static guint next_id;
     if (g_strcmp0(name, ENGINE_NAME) != 0) return NULL;
-    g_autofree gchar *path = g_strdup_printf("/org/freedesktop/IBus/Engine/Qingyin/%u", ++next_id);
-    return g_object_new(qingyin_engine_get_type(), "engine-name", name, "object-path", path,
+    g_autofree gchar *path = g_strdup_printf("/org/freedesktop/IBus/Engine/LinkInput/%u", ++next_id);
+    return g_object_new(linkinput_engine_get_type(), "engine-name", name, "object-path", path,
         "connection", ibus_service_get_connection(IBUS_SERVICE(factory)), "has-focus-id", TRUE, NULL);
 }
 
-static void qingyin_factory_class_init(QingyinFactoryClass *klass) { klass->create_engine = create_engine; }
-static void qingyin_factory_init(QingyinFactory *factory) {}
+static void linkinput_factory_class_init(LinkInputFactoryClass *klass) { klass->create_engine = create_engine; }
+static void linkinput_factory_init(LinkInputFactory *factory) {}
 
 int main(void)
 {
@@ -297,7 +297,7 @@ int main(void)
         g_printerr("无法连接 IBus 传输服务\n");
         return 1;
     }
-    g_autofree char *data = g_build_filename(g_get_user_data_dir(), "qingyin", "rime-ibus", NULL);
+    g_autofree char *data = g_build_filename(g_get_user_data_dir(), "linkinput", "rime-ibus", NULL);
     if (g_mkdir_with_parents(data, 0700) < 0) return 1;
     gboolean fresh = FALSE;
     if (!input_prepare_defaults(data, &fresh)) return 1;
@@ -312,8 +312,8 @@ int main(void)
         g_warning("无法部署双拼表情候选：%s", emoji_error->message);
     rime = rime_get_api();
     RIME_STRUCT(RimeTraits, traits);
-    traits.app_name = "rime.qingyin-ibus";
-    traits.shared_data_dir = g_getenv("QINGYIN_RIME_DATA");
+    traits.app_name = "rime.linkinput-ibus";
+    traits.shared_data_dir = g_getenv("LINKINPUT_RIME_DATA");
     if (!traits.shared_data_dir) traits.shared_data_dir = "/usr/share/rime-data";
     traits.user_data_dir = data;
     traits.min_log_level = 2;
@@ -322,9 +322,9 @@ int main(void)
     if (rime->start_maintenance(fresh)) rime->join_maintenance_thread();
     input_deploy_double(rime, traits.shared_data_dir, data, double_changed || defaults_changed);
 
-    IBusFactory *factory = g_object_new(qingyin_factory_get_type(), "object-path", IBUS_PATH_FACTORY,
+    IBusFactory *factory = g_object_new(linkinput_factory_get_type(), "object-path", IBUS_PATH_FACTORY,
                                          "connection", ibus_bus_get_connection(bus), NULL);
-    IBusComponent *component = ibus_component_new("org.freedesktop.IBus.Qingyin",
+    IBusComponent *component = ibus_component_new("org.freedesktop.IBus.LinkInput",
         "link输入法", "0.1", "", "", "", "", "");
     ibus_component_add_engine(component, ibus_engine_desc_new(ENGINE_NAME, "link输入法",
         "link输入法", "zh_CN", "", "", "", "default"));

@@ -1,5 +1,5 @@
-#ifndef QINGYIN_EMOJI_H
-#define QINGYIN_EMOJI_H
+#ifndef LINKINPUT_EMOJI_H
+#define LINKINPUT_EMOJI_H
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <errno.h>
@@ -62,12 +62,12 @@ static inline gboolean emoji_prepare(const char *data, const char *schema,
     g_autofree char *filename = g_strconcat(schema, ".custom.yaml", NULL);
     g_autofree char *custom = g_build_filename(data, filename, NULL);
     const char *patch =
-        "# Qingyin emoji suggestions\n"
+        "# LinkInput emoji suggestions\n"
         "patch:\n"
-        "  'engine/filters/@before 1': simplifier@qingyin_emoji\n"
-        "  qingyin_emoji:\n"
-        "    option_name: qingyin_emoji\n"
-        "    opencc_config: qingyin-emoji.json\n";
+        "  'engine/filters/@before 1': simplifier@linkinput_emoji\n"
+        "  linkinput_emoji:\n"
+        "    option_name: linkinput_emoji\n"
+        "    opencc_config: linkinput-emoji.json\n";
     g_autofree char *ice_dict = g_build_filename(data, "link_ice.dict.yaml", NULL);
     const char *ice =
         "  translator/dictionary: link_ice\n"
@@ -92,11 +92,11 @@ static inline gboolean emoji_prepare(const char *data, const char *schema,
         g_set_error_literal(error, G_FILE_ERROR, G_FILE_ERROR_FAILED, "无法创建 OpenCC 目录");
         return FALSE;
     }
-    g_autofree char *config = g_build_filename(dir, "qingyin-emoji.json", NULL);
-    g_autofree char *dict = g_build_filename(dir, "qingyin-emoji.txt", NULL);
-    const char *json = "{\"name\":\"Qingyin emoji\","
-        "\"segmentation\":{\"type\":\"mmseg\",\"dict\":{\"type\":\"text\",\"file\":\"qingyin-emoji.txt\"}},"
-        "\"conversion_chain\":[{\"dict\":{\"type\":\"text\",\"file\":\"qingyin-emoji.txt\"}}]}\n";
+    g_autofree char *config = g_build_filename(dir, "linkinput-emoji.json", NULL);
+    g_autofree char *dict = g_build_filename(dir, "linkinput-emoji.txt", NULL);
+    const char *json = "{\"name\":\"LinkInput emoji\","
+        "\"segmentation\":{\"type\":\"mmseg\",\"dict\":{\"type\":\"text\",\"file\":\"linkinput-emoji.txt\"}},"
+        "\"conversion_chain\":[{\"dict\":{\"type\":\"text\",\"file\":\"linkinput-emoji.txt\"}}]}\n";
     static const char *const emoji_chunks[] = {
         "开心	开心 😄 😃 😆 🙂\n"
         "高兴	高兴 😊 😀 😃 😄\n"

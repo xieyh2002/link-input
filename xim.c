@@ -315,19 +315,19 @@ int main(void)
 {
     setlocale(LC_ALL, "");
     link_settings_load();
-    const char *data_dir = g_getenv("QINGYIN_XIM_DATA_DIR");
+    const char *data_dir = g_getenv("LINKINPUT_XIM_DATA_DIR");
     if (data_dir && !g_path_is_absolute(data_dir)) {
-        g_printerr("QINGYIN_XIM_DATA_DIR 必须是绝对路径。\n");
+        g_printerr("LINKINPUT_XIM_DATA_DIR 必须是绝对路径。\n");
         return 1;
     }
     const char *desktop_data = g_get_user_data_dir();
     g_autofree char *data = data_dir ? g_strdup(data_dir)
-                                    : g_build_filename(desktop_data, "qingyin", "rime-xim", NULL);
+                                    : g_build_filename(desktop_data, "linkinput", "rime-xim", NULL);
     if (g_mkdir_with_parents(data, 0700) < 0) return 1;
-    const char *phrases = g_getenv("QINGYIN_XIM_PHRASES");
+    const char *phrases = g_getenv("LINKINPUT_XIM_PHRASES");
     g_autofree char *shared_phrases = NULL;
     if (!phrases) {
-        shared_phrases = g_build_filename(desktop_data, "qingyin", "rime-ibus", "custom_phrase.txt", NULL);
+        shared_phrases = g_build_filename(desktop_data, "linkinput", "rime-ibus", "custom_phrase.txt", NULL);
         phrases = shared_phrases;
     }
     if (g_path_is_absolute(phrases)) {
@@ -349,8 +349,8 @@ int main(void)
     }
     rime = rime_get_api();
     RIME_STRUCT(RimeTraits, traits);
-    traits.app_name = "rime.qingyin-xim";
-    const char *shared = g_getenv("QINGYIN_RIME_DATA");
+    traits.app_name = "rime.linkinput-xim";
+    const char *shared = g_getenv("LINKINPUT_RIME_DATA");
     traits.shared_data_dir = shared ? shared : "/usr/share/rime-data";
     traits.user_data_dir = data;
     traits.min_log_level = 2;

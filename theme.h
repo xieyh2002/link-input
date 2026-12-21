@@ -1,5 +1,5 @@
-#ifndef QINGYIN_THEME_H
-#define QINGYIN_THEME_H
+#ifndef LINKINPUT_THEME_H
+#define LINKINPUT_THEME_H
 #include <gio/gio.h>
 
 typedef struct {

@@ -1,5 +1,5 @@
-#ifndef QINGYIN_JAPANESE_H
-#define QINGYIN_JAPANESE_H
+#ifndef LINKINPUT_JAPANESE_H
+#define LINKINPUT_JAPANESE_H
 #include <stdbool.h>
 #include <stdint.h>
 

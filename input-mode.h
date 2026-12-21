@@ -1,5 +1,5 @@
-#ifndef QINGYIN_INPUT_MODE_H
-#define QINGYIN_INPUT_MODE_H
+#ifndef LINKINPUT_INPUT_MODE_H
+#define LINKINPUT_INPUT_MODE_H
 #include <rime_api.h>
 #include <glib.h>
 #include <gio/gdesktopappinfo.h>
@@ -54,7 +54,7 @@ static inline bool input_prepare_defaults(const char *data, gboolean *changed)
 
 static inline const char *input_full_schema(void)
 {
-    const char *configured = g_getenv("QINGYIN_SCHEMA");
+    const char *configured = g_getenv("LINKINPUT_SCHEMA");
     return configured && *configured ? configured : FULL_PINYIN;
 }
 
@@ -62,7 +62,7 @@ static inline bool input_select_rime(RimeApi *rime, RimeSessionId session, const
 {
     if (!rime->select_schema(session, schema)) return false;
     rime->set_option(session, "ascii_mode", False);
-    rime->set_option(session, "qingyin_emoji", True);
+    rime->set_option(session, "linkinput_emoji", True);
     if (!strcmp(schema, DOUBLE_PINYIN))
         rime->set_option(session, "simplification", True);
     return true;
@@ -144,7 +144,7 @@ static inline bool input_panel_action(InputState *input, RimeApi *rime, RimeSess
 {
     if (action == PANEL_NO_ACTION || input->english) return false;
     if (action == PANEL_SETTINGS) {
-        g_autoptr(GDesktopAppInfo) app = g_desktop_app_info_new("io.github.qingyin.LinkSettings.desktop");
+        g_autoptr(GDesktopAppInfo) app = g_desktop_app_info_new("io.github.linkinput.LinkSettings.desktop");
         g_autoptr(GError) error = NULL;
         if (!app)
             g_warning("无法打开输入法设置：找不到已安装的设置入口");

@@ -9,7 +9,7 @@ static void activate(GtkApplication *app, void *data) {
     gtk_widget_grab_focus(entry);
 }
 int main(int argc, char **argv) {
-    GtkApplication *app = gtk_application_new("local.qingyin.Probe", G_APPLICATION_NON_UNIQUE);
+    GtkApplication *app = gtk_application_new("local.linkinput.Probe", G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(activate), NULL);
     return g_application_run(G_APPLICATION(app), argc, argv);
 }
