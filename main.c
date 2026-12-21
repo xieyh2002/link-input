@@ -98,6 +98,8 @@ struct app {
     guint panel_reposition;
     int32_t caret[4];
     bool caret_known;
+    uint32_t last_key_time;
+    uint32_t vk_mods_depressed, vk_mods_latched, vk_mods_locked, vk_mods_group;
 #endif
     const char *status;
     uint32_t serial, hint, purpose;
@@ -598,6 +600,7 @@ static void forward_key(struct app *a, uint32_t serial, uint32_t time, uint32_t 
 #ifdef LINK_KWIN
     zwp_input_method_context_v1_key(a->context, serial, time, code, state);
 #else
+    a->last_key_time = time;
     zwp_virtual_keyboard_v1_key(a->vk, time, code, state);
 #endif
 }
@@ -608,6 +611,12 @@ static void key(void *data, Grab *grab,
 #ifdef LINK_KWIN
     if (!a->context || grab != a->grab) return;
     if (!a->keys) {
+        if (code < KEYS) {
+            if (state == WL_KEYBOARD_KEY_STATE_RELEASED)
+                a->forwarded[code] = a->consumed[code] = false;
+            else
+                a->forwarded[code] = true;
+        }
         forward_key(a, serial, time, code, state);
         return;
     }
@@ -621,22 +630,33 @@ static void key(void *data, Grab *grab,
             a->tap_shift = -1;
             if (editable(a)) toggle_mode(a);
         }
+#ifdef LINK_KWIN
+        /* KWin destroys the old context on deactivate and deduplicates releases via pressedKeys.
+         * Forward releases unless this key press is known to have been consumed locally. */
+        if (!a->consumed[code]) forward_key(a, serial, time, code, state);
+#else
         if (a->forwarded[code]) forward_key(a, serial, time, code, state);
+#endif
         a->forwarded[code] = a->consumed[code] = false;
         return;
     }
-    if (a->forwarded[code]) { forward_key(a, serial, time, code, state); return; }
-    if (a->consumed[code]) {
+    if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        /* A fresh press overrides any stale state left over from a missed release. */
+        a->forwarded[code] = a->consumed[code] = false;
+    } else {
+        if (a->forwarded[code]) { forward_key(a, serial, time, code, state); return; }
+        if (a->consumed[code]) {
 #ifdef LINK_KWIN
-        /* KWin may deliver repeats itself when the focused client supports them. */
-        if (state == KWIN_KEY_REPEATED && a->repeat_code != (int32_t)code &&
-            editable(a) && xkb_state_key_get_one_sym(a->keys, code + 8) == XKB_KEY_BackSpace &&
-            !mod(a, XKB_MOD_NAME_SHIFT) && !mod(a, XKB_MOD_NAME_CTRL) &&
-            !mod(a, XKB_MOD_NAME_ALT) && !mod(a, XKB_MOD_NAME_LOGO) &&
-            input_key(&a->input, a->rime, a->session, XKB_KEY_BackSpace, false))
-            publish(a);
+            /* KWin may deliver repeats itself when the focused client supports them. */
+            if (state == KWIN_KEY_REPEATED && a->repeat_code != (int32_t)code &&
+                editable(a) && xkb_state_key_get_one_sym(a->keys, code + 8) == XKB_KEY_BackSpace &&
+                !mod(a, XKB_MOD_NAME_SHIFT) && !mod(a, XKB_MOD_NAME_CTRL) &&
+                !mod(a, XKB_MOD_NAME_ALT) && !mod(a, XKB_MOD_NAME_LOGO) &&
+                input_key(&a->input, a->rime, a->session, XKB_KEY_BackSpace, false))
+                publish(a);
 #endif
-        return;
+            return;
+        }
     }
 
     xkb_keysym_t sym = xkb_state_key_get_one_sym(a->keys, code + 8);
@@ -645,26 +665,31 @@ static void key(void *data, Grab *grab,
     a->tap_shift = -1;
     a->repeat_code = -1;
     if (sym == XKB_KEY_Shift_L || sym == XKB_KEY_Shift_R) {
-        if (editable(a) && !ctrl && !shift && !alt && !super)
+        if (state == WL_KEYBOARD_KEY_STATE_PRESSED && editable(a) && !ctrl && !shift && !alt && !super)
             a->tap_shift = (int32_t)code;
         goto forward;
     }
-    if (editable(a) && ctrl && alt && !shift && !super && sym >= XKB_KEY_1 && sym <= XKB_KEY_3 &&
-        input_select(&a->input, a->rime, a->session, (InputMode)(sym - XKB_KEY_1))) {
-        publish(a);
-        show_status(a, input_mode_label(a->input.mode));
-        a->consumed[code] = true;
-        return;
+    if (editable(a) && ctrl && alt && !shift && !super && sym >= XKB_KEY_1 && sym <= XKB_KEY_3) {
+        if (state != WL_KEYBOARD_KEY_STATE_PRESSED) {
+            if (sym != XKB_KEY_3 || link_settings.japanese) return;
+        } else if (input_select(&a->input, a->rime, a->session, (InputMode)(sym - XKB_KEY_1))) {
+            publish(a);
+            show_status(a, input_mode_label(a->input.mode));
+            a->consumed[code] = true;
+            return;
+        }
     }
     if (editable(a) && ctrl && !shift && !alt && !super && sym == XKB_KEY_space) {
-        toggle_mode(a);
-        a->consumed[code] = true;
+        if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+            toggle_mode(a);
+            a->consumed[code] = true;
+        }
         return;
     }
     if (editable(a) && !ctrl && !alt && !super &&
         input_key(&a->input, a->rime, a->session, sym, shift)) {
         publish(a);
-        if (sym == XKB_KEY_BackSpace && !shift && a->repeat_rate > 0) {
+        if (state == WL_KEYBOARD_KEY_STATE_PRESSED && sym == XKB_KEY_BackSpace && !shift && a->repeat_rate > 0) {
             a->repeat_code = (int32_t)code;
             a->repeat_at = g_get_monotonic_time() + 1000LL * MAX(a->repeat_delay, 1);
         }
@@ -687,6 +712,10 @@ static void modifiers(void *data, Grab *grab,
 #else
     if (!a->keys) return;
     xkb_state_update_mask(a->keys, depressed, latched, locked, 0, 0, group);
+    a->vk_mods_depressed = depressed;
+    a->vk_mods_latched = latched;
+    a->vk_mods_locked = locked;
+    a->vk_mods_group = group;
     zwp_virtual_keyboard_v1_modifiers(a->vk, depressed, latched, locked, group);
 #endif
 }
@@ -729,6 +758,14 @@ static void sync_grab(struct app *a) {
         a->grab = zwp_input_method_v2_grab_keyboard(a->im);
         zwp_input_method_keyboard_grab_v2_add_listener(a->grab, &keyboard_listener, a);
     } else if (!editable(a) && a->grab) {
+        for (uint32_t code = 0; code < KEYS; code++) {
+            if (a->forwarded[code])
+                forward_key(a, 0, a->last_key_time, code, WL_KEYBOARD_KEY_STATE_RELEASED);
+        }
+        if (a->vk_mods_depressed || a->vk_mods_latched) {
+            a->vk_mods_depressed = a->vk_mods_latched = 0;
+            zwp_virtual_keyboard_v1_modifiers(a->vk, 0, 0, a->vk_mods_locked, a->vk_mods_group);
+        }
         zwp_input_method_keyboard_grab_v2_release(a->grab);
         a->grab = NULL;
         memset(a->consumed, 0, sizeof a->consumed);
