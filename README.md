@@ -101,8 +101,8 @@ bash demo/start.sh
 ## 开发
 
 ```sh
-make all build/qingyin-ibus
-./build/qingyin --check-engine
+make all build/linkinput-ibus
+./build/linkinput --check-engine
 make preview
 ```
 

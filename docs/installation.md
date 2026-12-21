@@ -25,9 +25,9 @@ sudo apt install ./link-input_0.2.2_amd64.deb
 systemctl --user daemon-reload
 ```
 
-安装包提供 `/usr/bin/qingyin`、`qingyin-ibus.service` 和设置命令 `link-input`。它不会编辑 niri 配置或切换当前输入法。接着按下文[启用](#登录后启用)。
+安装包提供 `/usr/bin/linkinput`、`linkinput-ibus.service` 和设置命令 `link-input`。它不会编辑 niri 配置或切换当前输入法。接着按下文[启用](#登录后启用)。
 
-如果此前用源码安装过，niri 自启动和 `~/.config/systemd/user/qingyin-ibus.service` 可能仍指向旧二进制。切换到安装包前，先停止旧服务，备份并移开旧的用户服务文件，再重新加载用户服务并更新自启动路径。已有设置和词库继续使用。
+如果此前用源码安装过，niri 自启动和 `~/.config/systemd/user/linkinput-ibus.service` 可能仍指向旧二进制。切换到安装包前，先停止旧服务，备份并移开旧的用户服务文件，再重新加载用户服务并更新自启动路径。已有设置和词库继续使用。
 
 在 Debian 13 上也可以自行打包：
 
@@ -52,7 +52,7 @@ sudo dnf install gcc make pkgconf-pkg-config wayland-devel libxkbcommon-devel \
 sudo dnf install anthy-unicode google-noto-color-emoji-fonts
 ```
 
-只构建核心程序时不需要 GTK 4 或 IBus 开发文件。日文转换优先使用 `libanthyinput-unicode.so.0`，也支持 Debian 13 的 `libanthyinput.so.0`。可用 `QINGYIN_RIME_DATA` 指定 Rime 共享方案目录；全拼需要 `luna_pinyin_simp`，小鹤双拼需要 `double_pinyin_flypy` 及它们的词典。
+只构建核心程序时不需要 GTK 4 或 IBus 开发文件。日文转换优先使用 `libanthyinput-unicode.so.0`，也支持 Debian 13 的 `libanthyinput.so.0`。可用 `LINKINPUT_RIME_DATA` 指定 Rime 共享方案目录；全拼需要 `luna_pinyin_simp`，小鹤双拼需要 `double_pinyin_flypy` 及它们的词典。
 
 ## 从源码安装
 
@@ -76,11 +76,11 @@ environment {
     XMODIFIERS "@im=ibus"
 }
 
-spawn-at-startup "sh" "-c" "exec \"$HOME/.local/bin/qingyin\""
-spawn-at-startup "systemctl" "--user" "start" "qingyin-ibus.service"
+spawn-at-startup "sh" "-c" "exec \"$HOME/.local/bin/linkinput\""
+spawn-at-startup "systemctl" "--user" "start" "linkinput-ibus.service"
 ```
 
-若使用发行版安装包，把上面的第一条启动项替换为 `spawn-at-startup "/usr/bin/qingyin"`。
+若使用发行版安装包，把上面的第一条启动项替换为 `spawn-at-startup "/usr/bin/linkinput"`。
 
 - 原生 Wayland 应用使用输入法协议。同一个 Wayland 席位只允许运行一个输入法，请停止会抢占该席位的其他输入法及其 niri 自启动项。
 - IBus 兼容服务使用系统的 IBus 守护进程传递 Qt/XIM 输入。服务会尝试选择 link 输入法作为 IBus 当前引擎。若已经有 IBus 守护进程，它会复用；此时 XIM 是否可用取决于已有守护进程是否以 XIM 支持启动。
@@ -126,10 +126,10 @@ fuzzy=zh/z,en/eng
 ## 数据位置
 
 - 设置：`${XDG_CONFIG_HOME:-~/.config}/link-input/settings.ini`
-- 原生 Wayland 的 Rime 数据：`${XDG_DATA_HOME:-~/.local/share}/qingyin/rime`
-- IBus 的 Rime 数据：`${XDG_DATA_HOME:-~/.local/share}/qingyin/rime-ibus`
+- 原生 Wayland 的 Rime 数据：`${XDG_DATA_HOME:-~/.local/share}/linkinput/rime`
+- IBus 的 Rime 数据：`${XDG_DATA_HOME:-~/.local/share}/linkinput/rime-ibus`
 
-项目安装保留 `qingyin` 作为内部程序名和引擎 ID。两条路径目前各自保存 Rime 学习数据。自定义 Rime 文件由用户保管；安装不会改写不属于 link 管理的默认 Rime 配置。
+项目安装使用 `linkinput` 作为内部程序名和引擎 ID。两条路径目前各自保存 Rime 学习数据。自定义 Rime 文件由用户保管；安装不会改写不属于 link 管理的默认 Rime 配置。
 
 ## KDE Plasma Wayland
 
@@ -140,9 +140,9 @@ make kde
 make install-kde
 ```
 
-`make kde` 生成 `build/qingyin-kwin` 和 `build/qingyin-xim`。`make install-kde` 默认把程序和 KDE 的设置应用脚本放到 `~/.local/libexec/link-input/`，并安装虚拟键盘桌面入口和 `link-xim.service`。可以用 `DESTDIR` 暂存验证。安装目标保留现有配置文件，服务的选择和启用由桌面会话管理。
+`make kde` 生成 `build/linkinput-kwin` 和 `build/linkinput-xim`。`make install-kde` 默认把程序和 KDE 的设置应用脚本放到 `~/.local/libexec/link-input/`，并安装虚拟键盘桌面入口和 `link-xim.service`。可以用 `DESTDIR` 暂存验证。安装目标保留现有配置文件，服务的选择和启用由桌面会话管理。
 
 - 在 Plasma 系统设置的「虚拟键盘」中选择「Link 输入法」。已有同名桌面入口的会话可保留原选择。
 - 启用独立 XIM 时使用 `link-xim.service`。XWayland 客户端须在启动时得到 `XMODIFIERS=@im=link`，并选用其支持的 XIM 输入模块。Qt Wayland 和 GTK Wayland 客户端继续走 KWin 原生输入法。
 - 点 Link 设置的「保存并应用」会让 KWin 重新启动已选中的 Link 输入法，并重新启动正在运行的 XIM 服务。应用失败时设置依然保存在配置文件中。
-- KWin 沿用 `qingyin/rime`，XIM 通过用户服务的 `QINGYIN_XIM_DATA_DIR` 沿用 `~/.local/share/link-input-x11/qingyin/rime-xim`，设置入口和共享短语遵循会话的 `XDG_DATA_HOME`。已存在的词库、短语文件及符号链接会继续使用。旧配置显式设置 `skin=capsule` 时会选用新版「简约悬浮」，其余旧配置默认使用原有样式。
+- KWin 使用 `linkinput/rime`，XIM 通过用户服务的 `LINKINPUT_XIM_DATA_DIR` 使用 `~/.local/share/link-input-x11/linkinput/rime-xim`，设置入口和共享短语遵循会话的 `XDG_DATA_HOME`。已存在的词库、短语文件及符号链接会继续使用。旧配置显式设置 `skin=capsule` 时会选用新版「简约悬浮」，其余旧配置默认使用原有样式。
