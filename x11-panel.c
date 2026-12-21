@@ -267,7 +267,7 @@ void x11_panel_show(int x, int y, int caret_height, const char *const *items, in
     if (transparent) {
         cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     } else {
-        link_color(cr, layout.floating ? 0xffffff : link_palette(dark)->background);
+        link_color(cr, link_palette(dark)->background);
         cairo_paint(cr);
     }
     cairo_set_source_surface(cr, image, 0, 0);

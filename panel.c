@@ -8,7 +8,7 @@
 enum {
     MARGIN = 2, ITEM_HEIGHT = 31, ITEM_GAP = 2,
     NUMBER_GAP = 3,
-    FLOAT_SHADOW = 6, FLOAT_RADIUS = 9, FLOAT_INSET = 4, FLOAT_GAP = 2,
+    FLOAT_SHADOW = 0, FLOAT_RADIUS = 9, FLOAT_INSET = 4, FLOAT_GAP = 2,
     FLOAT_INNER = FLOAT_SHADOW + FLOAT_INSET,
     FLOAT_NEXT_WIDTH = 31, FLOAT_SETTINGS_WIDTH = 32,
     FLOAT_CONTROLS_WIDTH = FLOAT_NEXT_WIDTH + FLOAT_SETTINGS_WIDTH,
@@ -76,6 +76,28 @@ static void rounded(cairo_t *cr, double x, double y, double w, double h, double 
     cairo_arc(cr, x + r, y + h - r, r, G_PI / 2, G_PI);
     cairo_arc(cr, x + r, y + r, r, G_PI, 1.5 * G_PI);
     cairo_close_path(cr);
+}
+
+static unsigned color_brightness(uint32_t rgb)
+{
+    return 299 * ((rgb >> 16) & 255) + 587 * ((rgb >> 8) & 255) + 114 * (rgb & 255);
+}
+
+/* Foreground that stays readable on top of a filled selection rectangle. */
+static uint32_t highlight_text(uint32_t selected)
+{
+    return color_brightness(selected) > 165000 ? 0x151923 : 0xffffff;
+}
+
+/* Blend a towards b by t in [0, 1] to derive secondary tones from a palette. */
+static uint32_t mix_color(uint32_t a, uint32_t b, double t)
+{
+    uint32_t mixed = 0;
+    for (int shift = 16; shift >= 0; shift -= 8) {
+        double from = (a >> shift) & 255, to = (b >> shift) & 255;
+        mixed |= (uint32_t)CLAMP(from + (to - from) * t + 0.5, 0, 255) << shift;
+    }
+    return mixed;
 }
 
 static void classic_size(PangoLayout *text, const PanelContent *content, PanelLayout *layout)
@@ -276,11 +298,8 @@ static void classic_draw(cairo_t *cr, const PanelLayout *geometry, const PanelCo
             cairo_restore(cr);
         }
 
-        uint32_t selection = palette->selected;
-        unsigned brightness = 299 * ((selection >> 16) & 255) + 587 * ((selection >> 8) & 255) +
-                              114 * (selection & 255);
-        uint32_t highlight_text = brightness > 165000 ? 0x151923 : 0xffffff;
-        link_color(cr, i == selected ? highlight_text : palette->text);
+        uint32_t on_selected = highlight_text(palette->selected);
+        link_color(cr, i == selected ? on_selected : palette->text);
         if (selected != PANEL_STATUS) label(cr, layout, number, x + item_pad, y, item_height());
         label(cr, layout, candidates[i], x + item_pad + number_width, y, item_height());
         x += item_width + ITEM_GAP;
@@ -311,14 +330,14 @@ static void floating_label(cairo_t *cr, PangoLayout *layout, const char *text, i
 static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelContent *content)
 {
     int w = layout->width - 2 * FLOAT_SHADOW, h = layout->height - 2 * FLOAT_SHADOW;
-    for (int spread = FLOAT_SHADOW - 1; spread >= 1; spread--) {
-        rounded(cr, FLOAT_SHADOW - spread, FLOAT_SHADOW + 1 - spread,
-                w + 2 * spread, h + 2 * spread, FLOAT_RADIUS + spread);
-        cairo_set_source_rgba(cr, 0, 0, 0, 0.021);
-        cairo_fill(cr);
-    }
+    const LinkPalette *palette = link_palette(content->dark);
+    /* Secondary foregrounds derived from the palette keep both themes readable. */
+    uint32_t secondary = mix_color(palette->background, palette->text, 0.55);
+    uint32_t faint = mix_color(palette->background, palette->text, 0.28);
+    uint32_t divider = mix_color(palette->background, palette->border, 0.55);
+    uint32_t on_selected = highlight_text(palette->selected);
     rounded(cr, FLOAT_SHADOW, FLOAT_SHADOW, w, h, FLOAT_RADIUS);
-    link_color(cr, 0xffffff);
+    link_color(cr, palette->background);
     cairo_fill(cr);
 
     g_autoptr(PangoLayout) text = new_layout(cr, link_settings.font_size);
@@ -334,7 +353,7 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
         bool selected = i == content->selected;
         if (selected) {
             rounded(cr, x, FLOAT_INNER, item_width, row_height, MIN(6, item_width / 2.0));
-            link_color(cr, 0x2461eb);
+            link_color(cr, palette->selected);
             cairo_fill(cr);
         }
         char number[] = {(char)('1' + i), '\0'};
@@ -342,13 +361,13 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
         cairo_save(cr);
         cairo_rectangle(cr, x, FLOAT_INNER, item_width, row_height);
         cairo_clip(cr);
-        link_color(cr, selected ? 0xffffff : 0x8a8a8a);
+        link_color(cr, selected ? on_selected : secondary);
         floating_label(cr, numbers, number, text_x, number_baseline);
         text_x += layout->number_width + NUMBER_GAP;
         int text_width = x + item_width - layout->item_padding - text_x;
         if (text_width > 0) {
             pango_layout_set_width(text, text_width * PANGO_SCALE);
-            link_color(cr, selected ? 0xffffff : 0x333333);
+            link_color(cr, selected ? on_selected : palette->text);
             g_autofree char *prefix = layout->clipped_prefix_bytes
                 ? g_strndup(content->items[i], layout->clipped_prefix_bytes) : NULL;
             floating_label(cr, text, prefix ? prefix : content->items[i], text_x, text_baseline);
@@ -358,7 +377,7 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
     }
 
     double arrow_x = layout->controls_x + FLOAT_NEXT_WIDTH / 2.0;
-    link_color(cr, layout->has_next || layout->browse_next >= 0 ? 0x777777 : 0xbbbbbb);
+    link_color(cr, layout->has_next || layout->browse_next >= 0 ? secondary : faint);
     cairo_set_line_width(cr, 1.35);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
@@ -368,14 +387,14 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
     cairo_stroke(cr);
 
     x = layout->controls_x + FLOAT_NEXT_WIDTH;
-    link_color(cr, 0xeeeeee);
+    link_color(cr, divider);
     cairo_set_line_width(cr, 1);
     cairo_move_to(cr, x + 0.5, center_y - 11);
     cairo_line_to(cr, x + 0.5, center_y + 11);
     cairo_stroke(cr);
 
     /* Draw the settings shortcut symbol without depending on a symbol font. */
-    link_color(cr, 0x777777);
+    link_color(cr, secondary);
     double icon_x = x + FLOAT_SETTINGS_WIDTH / 2.0;
     cairo_set_line_width(cr, 1.1);
     const double inner = 2.3, outer = 4.5, radius = outer - inner;
@@ -388,6 +407,12 @@ static void floating_draw(cairo_t *cr, const PanelLayout *layout, const PanelCon
     cairo_line_to(cr, icon_x - outer, center_y + inner);
     cairo_arc_negative(cr, icon_x - outer, center_y + outer, radius, -G_PI / 2, -2 * G_PI);
     cairo_close_path(cr);
+    cairo_stroke(cr);
+
+    /* Subtle hairline edge replaces the outer shadow halo across both themes. */
+    rounded(cr, FLOAT_SHADOW + 0.5, FLOAT_SHADOW + 0.5, w - 1, h - 1, FLOAT_RADIUS - 0.5);
+    link_color(cr, divider);
+    cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
 }
 
